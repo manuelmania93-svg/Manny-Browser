@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -64,6 +65,7 @@ fun BrowserScreen(state: BrowserState) {
     BackHandler {
         when {
             state.fullscreen -> state.fullscreen = false
+            state.mediaSheetOpen -> state.mediaSheetOpen = false
             state.siteInfoOpen -> state.siteInfoOpen = false
             state.menuOpen -> state.menuOpen = false
             state.findBarOpen -> state.findBarOpen = false
@@ -94,6 +96,18 @@ fun BrowserScreen(state: BrowserState) {
                         secure = tab?.url?.startsWith("https://"),
                         onSecureClick = { state.siteInfoOpen = true }
                     )
+                    if (tab != null && tab.foundMedia.isNotEmpty()) {
+                        IconButton(
+                            onClick = { state.mediaSheetOpen = true },
+                            modifier = Modifier.semantics { contentDescription = "Download media" }
+                        ) {
+                            androidx.compose.material3.BadgedBox(badge = {
+                                androidx.compose.material3.Badge { Text("${tab.foundMedia.size}") }
+                            }) {
+                                Icon(Icons.Filled.Download, contentDescription = null)
+                            }
+                        }
+                    }
                     IconButton(onClick = { state.shareCurrent() }) {
                         Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
                     }
@@ -198,6 +212,7 @@ fun BrowserScreen(state: BrowserState) {
 
         if (state.menuOpen) MenuSheet(state)
         if (state.siteInfoOpen) SiteInfoSheet(state)
+        if (state.mediaSheetOpen) MediaSheet(state)
     }
 }
 }

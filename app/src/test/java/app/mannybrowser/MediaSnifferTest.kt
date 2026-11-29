@@ -1,0 +1,62 @@
+package app.mannybrowser
+
+import app.mannybrowser.media.MediaKind
+import app.mannybrowser.media.MediaSniffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MediaSnifferTest {
+    @Test fun classifiesByExtensionAndMime() {
+        assertEquals(MediaKind.VIDEO, MediaSniffer.classifyRequest("https://a.com/x/clip.mp4?token=1"))
+        assertEquals(MediaKind.AUDIO, MediaSniffer.classifyRequest("https://a.com/song.M4A"))
+        assertEquals(MediaKind.STREAM, MediaSniffer.classifyRequest("https://a.com/live/index.m3u8"))
+        assertEquals(MediaKind.STREAM, MediaSniffer.classifyRequest("https://a.com/play", "application/dash+xml"))
+        assertEquals(MediaKind.VIDEO, MediaSniffer.classifyRequest("https://a.com/play", "video/webm; codecs=vp9"))
+    }
+
+    @Test fun ignoresSegmentsAndNonHttp() {
+        assertNull(MediaSniffer.classifyRequest("https://a.com/seg1.ts"))
+        assertNull(MediaSniffer.classifyRequest("https://a.com/seg1.m4s"))
+        assertNull(MediaSniffer.classifyRequest("blob:https://a.com/uuid"))
+        assertNull(MediaSniffer.classifyRequest("https://a.com/page.html"))
+        assertNull(MediaSniffer.classifyRequest("https://a.com/pic.jpg"))
+    }
+
+    @Test fun fileNames() {
+        assertEquals("my clip.mp4", MediaSniffer.fileName("https://a.com/my%20clip.mp4?x=1", MediaKind.VIDEO))
+        assertEquals("media.mp4", MediaSniffer.fileName("https://a.com/", MediaKind.VIDEO))
+        assertEquals("watch.mp3", MediaSniffer.fileName("https://a.com/watch", MediaKind.AUDIO))
+    }
+
+    @Test fun streamsAreListedButNotDownloadable() {
+        val m = MediaSniffer.fromRequest("https://a.com/i.m3u8", null, "https://a.com/")!!
+        assertFalse(m.downloadable)
+        assertEquals(MediaKind.STREAM, m.kind)
+        val v = MediaSniffer.fromRequest("https://a.com/v.mp4", null, "https://a.com/")!!
+        assertTrue(v.downloadable)
+        assertEquals("https://a.com/", v.referer)
+    }
+
+    @Test fun parsesPageScan() {
+        val json = "[{\"u\":\"https://a.com/v.mp4\",\"k\":\"video\"}," +
+            "{\"u\":\"https://a.com/big.jpg\",\"k\":\"image\",\"w\":800,\"h\":600}," +
+            "{\"u\":\"https://a.com/icon.png\",\"k\":\"image\",\"w\":32,\"h\":32}," +
+            "{\"u\":\"blob:https://a.com/x\",\"k\":\"video\"}," +
+            "{\"u\":\"data:image/png;base64,AAA\",\"k\":\"image\",\"w\":900,\"h\":900}]"
+        val out = MediaSniffer.parseScan(json, "https://a.com/")
+        assertEquals(3, out.size)
+        assertEquals(MediaKind.VIDEO, out[0].kind)
+        assertEquals(MediaKind.IMAGE, out[1].kind)
+        assertFalse(out[2].downloadable)
+    }
+
+    @Test fun parsesQuotedEvaluateJavascriptResult() {
+        val quoted = "\"[{\\\"u\\\":\\\"https://a.com/a.mp3\\\",\\\"k\\\":\\\"audio\\\"}]\""
+        val out = MediaSniffer.parseScan(quoted, null)
+        assertEquals(1, out.size)
+        assertEquals(MediaKind.AUDIO, out[0].kind)
+    }
+}

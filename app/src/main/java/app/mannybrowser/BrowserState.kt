@@ -47,6 +47,8 @@ class Tab(val id: Long, val webView: WebView) {
     var pendingUrl: String? = null
     var preview by mutableStateOf<Bitmap?>(null)
     var favicon by mutableStateOf<Bitmap?>(null)
+    /** Media found on the current page (network sniffer + page scan); cleared when a new page starts. */
+    val foundMedia = mutableStateListOf<app.mannybrowser.media.FoundMedia>()
 }
 
 /** Manually created, named and colored tab group. Lives as long as its tabs (in-memory, like tabs). */
@@ -70,6 +72,7 @@ class BrowserState(private val context: Context) {
     var findBarOpen by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
     var siteInfoOpen by mutableStateOf(false)
+    var mediaSheetOpen by mutableStateOf(false)
     var desktopSite by mutableStateOf(false)
     // --- Ad & popup blocker ---
     val adBlocker = AdBlocker()
@@ -106,6 +109,37 @@ class BrowserState(private val context: Context) {
         if (now - lastPopupToast < 2500) return
         lastPopupToast = now
         Toast.makeText(context, context.getString(R.string.popup_blocked), Toast.LENGTH_SHORT).show()
+    }
+
+    // --- Media downloader (step 1: direct files, images; streams are only listed) ---
+    private val mediaHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun addFound(tab: Tab, m: app.mannybrowser.media.FoundMedia) {
+        if (tab.foundMedia.size >= app.mannybrowser.media.MediaSniffer.MAX_PER_TAB) return
+        if (tab.foundMedia.any { it.url == m.url }) return
+        tab.foundMedia.add(m)
+    }
+
+    private fun scanPageForMedia(tab: Tab, view: WebView) {
+        view.evaluateJavascript(app.mannybrowser.media.MediaSniffer.SCAN_JS) { result ->
+            app.mannybrowser.media.MediaSniffer.parseScan(result, view.url).forEach { addFound(tab, it) }
+        }
+    }
+
+    fun downloadMedia(m: app.mannybrowser.media.FoundMedia) {
+        if (!m.downloadable) return
+        try {
+            val req = DownloadManager.Request(Uri.parse(m.url))
+            CookieManager.getInstance().getCookie(m.url)?.let { req.addRequestHeader("Cookie", it) }
+            req.addRequestHeader("User-Agent", currentTab?.webView?.settings?.userAgentString ?: "")
+            m.referer?.let { req.addRequestHeader("Referer", it) }
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, m.name)
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            Toast.makeText(context, "Downloading " + m.name, Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "Download could not be started", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun injectCosmeticFilters(view: WebView) {
@@ -373,6 +407,9 @@ class BrowserState(private val context: Context) {
                     blockedInSession = adBlocker.blockedCount
                     return EMPTY_RESPONSE
                 }
+                app.mannybrowser.media.MediaSniffer.fromRequest(request.url.toString(), null, pageUrl)?.let { found ->
+                    mediaHandler.post { addFound(tab, found) }
+                }
                 return super.shouldInterceptRequest(view, request)
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -407,6 +444,7 @@ class BrowserState(private val context: Context) {
             }
             override fun onPageStarted(view: WebView, startedUrl: String?, favicon: Bitmap?) {
                 dialogCount = 0
+                tab.foundMedia.clear()
             }
             override fun doUpdateVisitedHistory(view: WebView, visitedUrl: String?, isReload: Boolean) {
                 visitedUrl ?: return
@@ -420,6 +458,8 @@ class BrowserState(private val context: Context) {
             }
             override fun onPageFinished(view: WebView, finishedUrl: String?) {
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
+                scanPageForMedia(tab, view)
+                view.postDelayed({ scanPageForMedia(tab, view) }, 2500)
                 injectCosmeticFilters(view)
                 // Catch late-injected ad containers once; cheap because the JS no-ops when already applied.
                 view.postDelayed({ injectCosmeticFilters(view) }, 2000)
