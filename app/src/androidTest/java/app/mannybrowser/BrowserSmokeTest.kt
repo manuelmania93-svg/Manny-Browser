@@ -33,7 +33,17 @@ class BrowserSmokeTest {
         device.dumpWindowHierarchy(File(dir, "$language-$name.xml"))
     }
     private fun visible(text: String) = device.wait(Until.hasObject(By.textContains(text)), 20000)
+    /** The menu is a scrolling sheet: swipe it up until the entry is on screen. */
+    private fun reveal(text: String) {
+        repeat(5) {
+            if (device.wait(Until.hasObject(By.textContains(text)), 1500)) return
+            val w = device.displayWidth; val h = device.displayHeight
+            device.swipe(w / 2, (h * 0.85).toInt(), w / 2, (h * 0.35).toInt(), 12)
+            device.waitForIdle()
+        }
+    }
     private fun click(text: String) {
+        reveal(text)
         assertTrue("Missing $text", visible(text))
         repeat(3) {
             try { device.findObject(By.text(text))?.let { node -> node.click(); device.waitForIdle(); return } }
@@ -234,6 +244,23 @@ class BrowserSmokeTest {
             assertTrue("Back did not exit fullscreen", device.wait(Until.hasObject(By.desc("Menu")), 10000))
             shot("21-fullscreen-exited")
         } finally { shot("22-fullscreen-final") }
+    }
+    @Test fun siteInfoAndSettingsStandalone() {
+        launch()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8765"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("Fixture not loaded", visible("Manny fixture"))
+            clickDesc("Site info")
+            assertTrue("Site info sheet absent", visible(str(R.string.cookies_site_data)))
+            shot("50-site-info")
+            device.pressBack()
+            clickDesc("Menu")
+            click(str(R.string.settings))
+            assertTrue("Settings absent", visible(str(R.string.settings_privacy)))
+            shot("51-settings")
+            click(str(R.string.desktop_site))
+            shot("52-settings-toggled")
+        } finally { shot("53-settings-final") }
     }
     @Test fun shareAndTabPreviewStandalone() {
         launch()

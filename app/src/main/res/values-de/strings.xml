@@ -66,4 +66,21 @@
     <string name="tabs_selected">%1$d ausgewählt</string>
     <string name="ungrouped_tab_count">%1$d Tabs</string>
     <string name="group_options">Gruppenoptionen</string>
+    <string name="settings">Einstellungen</string>
+    <string name="settings_privacy">Datenschutz und Sicherheit</string>
+    <string name="settings_appearance">Darstellung</string>
+    <string name="settings_about">Info</string>
+    <string name="ad_blocker_title">Werbeblocker</string>
+    <string name="ad_blocker_sub">Blockiert Werbung und Tracker auf Seiten</string>
+    <string name="popup_block_title">Pop-ups blockieren</string>
+    <string name="popup_block_sub">Verhindert, dass Seiten von selbst Fenster öffnen</string>
+    <string name="clear_cookies_cache">Cookies und Cache löschen</string>
+    <string name="clear_cookies_cache_sub">Meldet dich von Websites ab</string>
+    <string name="desktop_site">Desktop-Version</string>
+    <string name="connection_secure">Verbindung ist sicher</string>
+    <string name="connection_not_secure">Verbindung ist nicht sicher</string>
+    <string name="cookies_site_data">Cookies und Websitedaten</string>
+    <string name="cookies_count_tap">%1$d Cookies im Einsatz. Zum Löschen tippen.</string>
+    <string name="site_data_cleared">Daten gelöscht</string>
+    <string name="last_visit_today">Heute zuletzt besucht um %1$s</string>
 </resources>

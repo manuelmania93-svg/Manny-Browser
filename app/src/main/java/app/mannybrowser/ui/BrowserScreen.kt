@@ -64,6 +64,7 @@ fun BrowserScreen(state: BrowserState) {
     BackHandler {
         when {
             state.fullscreen -> state.fullscreen = false
+            state.siteInfoOpen -> state.siteInfoOpen = false
             state.menuOpen -> state.menuOpen = false
             state.findBarOpen -> state.findBarOpen = false
             state.overlay != Overlay.NONE -> state.overlay = Overlay.NONE
@@ -89,7 +90,9 @@ fun BrowserScreen(state: BrowserState) {
                         onValueChange = { urlText = it },
                         imeAction = ImeAction.Go,
                         onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        secure = tab?.url?.startsWith("https://"),
+                        onSecureClick = { state.siteInfoOpen = true }
                     )
                     IconButton(onClick = { state.shareCurrent() }) {
                         Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
@@ -189,10 +192,12 @@ fun BrowserScreen(state: BrowserState) {
             Overlay.HISTORY -> HistoryScreen(state)
             Overlay.DOWNLOADS -> DownloadsScreen(state)
             Overlay.UPDATE -> UpdateOverlay(state)
+            Overlay.SETTINGS -> SettingsScreen(state)
             Overlay.NONE -> { }
         }
 
         if (state.menuOpen) MenuSheet(state)
+        if (state.siteInfoOpen) SiteInfoSheet(state)
     }
 }
 }

@@ -13,6 +13,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,7 +42,9 @@ fun AddressPill(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     showSearchIcon: Boolean = false,
-    hintRes: Int = R.string.address_hint
+    hintRes: Int = R.string.address_hint,
+    secure: Boolean? = null,
+    onSecureClick: () -> Unit = {}
 ) {
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 16.sp,
@@ -63,7 +68,15 @@ fun AddressPill(
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (showSearchIcon) {
+                if (secure != null) {
+                    Icon(
+                        if (secure) Icons.Filled.Lock else Icons.Filled.Warning,
+                        contentDescription = "Site info",
+                        modifier = Modifier.size(20.dp).clickable { onSecureClick() },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Box(Modifier.size(10.dp))
+                } else if (showSearchIcon) {
                     Icon(
                         Icons.Filled.Search,
                         contentDescription = null,
