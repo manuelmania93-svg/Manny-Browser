@@ -20,6 +20,18 @@ class Handler(BaseHTTPRequestHandler):
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny popup fixture</title><script>window.onload=function(){window.open('http://127.0.0.1:8765/popup-land');};</script></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup fixture</h1><a href="http://127.0.0.1:8765/popup-land" target="_blank">Open with gesture</a></body></html>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path.startswith('/ad-path/banner.js'):
+            payload=b"document.getElementById('marker').textContent='PATH-AD-LOADED';"
+            self.send_response(200)
+            self.send_header('Content-Type','application/javascript')
+        elif self.path == '/adblock-v2-test':
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny adblock v2 fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Adblock v2 fixture</h1><div id="marker">PATH-AD-PENDING</div><div class="sponsor-box">SITE-RULE-SHOULD-HIDE</div><div class="keep-box">KEEP-ME-VISIBLE</div><script src="/ad-path/banner.js"></script></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/redirect-test':
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Redirect fixture</title><script>setTimeout(function(){location.href='http://127.0.0.1:8765/popup-land';},2500);</script></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Redirect fixture</h1><p>STAYING-HERE</p></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
         elif self.path == '/popup-land':
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Popup landing</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup landing</h1></body></html>'''
             self.send_response(200)

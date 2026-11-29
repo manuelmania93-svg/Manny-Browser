@@ -63,37 +63,110 @@ class AdBlockerTest {
     }
 
     @Test
-    fun unsupportedRuleFormsSkipped() {
+    fun pathWildcardAndSubstringRulesWork() {
         val e = engine()
-        val c = e.compiled!!
-        // path rules, wildcard rules and substring rules must not be in the host sets
-        assertFalse(c.blocked.contains("example.com"))
-        assertFalse(c.blocked.contains("example.org"))
-        // domain-restricted rules are skipped entirely (we don't model domain=)
-        assertFalse(c.blockedThirdPartyOnly.contains("restricted-ads.com"))
-        assertFalse(c.blocked.contains("restricted-ads.com"))
-        assertTrue(c.blockedThirdPartyOnly.contains("ads.example.com"))
+        val page = "https://news.site/"
+        assertTrue(e.shouldBlock(page, "https://example.com/path/only.js"))
+        assertFalse(e.shouldBlock(page, "https://example.com/other.js"))
+        assertTrue(e.shouldBlock(page, "https://wild123.example.org/x"))
+        assertFalse(e.shouldBlock(page, "https://example.org/x"))
     }
 
     @Test
-    fun cosmeticSelectorsFiltered() {
+    fun domainOptionIsEvaluated() {
         val e = engine()
-        val c = e.compiled!!
-        assertTrue(c.cssSelectors.contains(".ad-banner"))
-        assertTrue(c.cssSelectors.contains("#ad_container"))
-        // complex and site-specific selectors are skipped
-        assertFalse(c.cssSelectors.any { it.contains('>') })
-        assertFalse(c.cssSelectors.any { it.contains("site-specific") })
-        val js = e.cosmeticJs()
+        assertTrue(e.shouldBlock("https://foo.com/", "https://restricted-ads.com/a.js"))
+        assertTrue(e.shouldBlock("https://www.foo.com/", "https://restricted-ads.com/a.js"))
+        assertFalse(e.shouldBlock("https://bar.com/", "https://restricted-ads.com/a.js"))
+    }
+
+    @Test
+    fun resourceTypeOptionIsEvaluated() {
+        val e = AdBlocker().apply { load(listOf("||img-ads.net/banner\$image\n||both.net/x\$script,~third-party")) }
+        assertTrue(e.shouldBlock("https://a.com/", "https://img-ads.net/banner.png", AdBlocker.TYPE_IMAGE))
+        assertFalse(e.shouldBlock("https://a.com/", "https://img-ads.net/banner.js", AdBlocker.TYPE_SCRIPT))
+        assertTrue(e.shouldBlock("https://both.net/", "https://both.net/x", AdBlocker.TYPE_SCRIPT))
+        assertFalse(e.shouldBlock("https://a.com/", "https://both.net/x", AdBlocker.TYPE_SCRIPT))
+    }
+
+    @Test
+    fun separatorAndAnchorsWork() {
+        val e = AdBlocker().apply { load(listOf("||ad.net/serve^\n|https://exact.com/pixel.gif|\n/banners/*/promo_")) }
+        assertTrue(e.shouldBlock("https://a.com/", "https://ad.net/serve?id=1"))
+        assertTrue(e.shouldBlock("https://a.com/", "https://x.ad.net/serve"))
+        assertFalse(e.shouldBlock("https://a.com/", "https://ad.net/servers"))
+        assertTrue(e.shouldBlock("https://a.com/", "https://exact.com/pixel.gif"))
+        assertFalse(e.shouldBlock("https://a.com/", "https://exact.com/pixel.gif?x=1"))
+        assertTrue(e.shouldBlock("https://a.com/", "https://cdn.com/banners/2026/promo_1.png"))
+    }
+
+    @Test
+    fun exceptionPathRuleBeatsBlock() {
+        val e = AdBlocker().apply { load(listOf("||ads.net^\n@@||ads.net/allowed/")) }
+        assertTrue(e.shouldBlock("https://a.com/", "https://ads.net/x.js"))
+        assertFalse(e.shouldBlock("https://a.com/", "https://ads.net/allowed/x.js"))
+    }
+
+    @Test
+    fun documentExceptionDisablesSite() {
+        val e = AdBlocker().apply { load(listOf("||ads.net^\n@@||friendly.com^\$document\nfriendly.com##.ad")) }
+        assertTrue(e.shouldBlock("https://other.com/", "https://ads.net/x.js"))
+        assertFalse(e.shouldBlock("https://friendly.com/", "https://ads.net/x.js"))
+        assertTrue(e.selectorsFor("https://friendly.com/").isEmpty())
+    }
+
+    @Test
+    fun unsupportedOptionsAreSkipped() {
+        val e = AdBlocker().apply { load(listOf("||redir.net^\$redirect=noop.js\n||csp.net^\$csp=script-src 'none'\n||rp.net^\$removeparam=x")) }
+        assertFalse(e.shouldBlock("https://a.com/", "https://redir.net/x.js"))
+        assertFalse(e.shouldBlock("https://a.com/", "https://csp.net/x"))
+        assertFalse(e.shouldBlock("https://a.com/", "https://rp.net/x?x=1"))
+    }
+
+    @Test
+    fun cosmeticSelectorsGenericAndPerSite() {
+        val e = engine()
+        val generic = e.selectorsFor("https://other.org/")
+        assertTrue(generic.contains(".ad-banner"))
+        assertTrue(generic.contains(".complex > .selector"))
+        assertFalse(generic.contains(".site-specific"))
+        assertTrue(e.selectorsFor("https://www.example.com/").contains(".site-specific"))
+        val js = e.cosmeticJs("https://www.example.com/")
         assertNotNull(js)
         assertTrue(js!!.contains("display:none !important"))
+    }
+
+    @Test
+    fun cosmeticExceptionsAndUnsupportedSelectors() {
+        val e = AdBlocker().apply {
+            load(listOf("##.promo\nsite.com#@#.promo\n##div:has-text(Sponsored)\n##+js(aopr, x)\n~site.com##.only-elsewhere"))
+        }
+        assertTrue(e.selectorsFor("https://other.com/").contains(".promo"))
+        assertFalse(e.selectorsFor("https://site.com/").contains(".promo"))
+        assertFalse(e.selectorsFor("https://other.com/").any { it.contains("has-text") || it.contains("js(") })
+        assertTrue(e.selectorsFor("https://other.com/").contains(".only-elsewhere"))
+        assertFalse(e.selectorsFor("https://site.com/").contains(".only-elsewhere"))
+    }
+
+    @Test
+    fun navigationCheckUsesHostRules() {
+        val e = engine()
+        assertTrue(e.shouldBlockNavigation("https://doubleclick.net/click?x=1"))
+        assertFalse(e.shouldBlockNavigation("https://www.somepage.com/"))
+    }
+
+    @Test
+    fun typeGuessing() {
+        assertEquals(AdBlocker.TYPE_SCRIPT, AdBlocker.guessTypes("https://a.com/x.js?v=1", null, false))
+        assertEquals(AdBlocker.TYPE_IMAGE, AdBlocker.guessTypes("https://a.com/x", "image/webp,*/*", false))
+        assertEquals(AdBlocker.TYPE_DOCUMENT, AdBlocker.guessTypes("https://a.com/", null, true))
     }
 
     @Test
     fun emptyEngineBlocksNothing() {
         val e = AdBlocker()
         assertFalse(e.shouldBlock("https://a.com/", "https://doubleclick.net/x"))
-        assertNull(e.cosmeticJs())
+        assertNull(e.cosmeticJs("https://a.com/"))
     }
 
     @Test

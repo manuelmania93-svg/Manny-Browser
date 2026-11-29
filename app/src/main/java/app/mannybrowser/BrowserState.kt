@@ -15,6 +15,7 @@ import android.widget.Toast
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
+import android.webkit.JsResult
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.compose.runtime.getValue
@@ -107,7 +108,7 @@ class BrowserState(private val context: Context) {
 
     private fun injectCosmeticFilters(view: WebView) {
         if (!adBlockEnabled || isBlockerPaused(view.url)) return
-        val js = adBlocker.cosmeticJs() ?: return
+        val js = adBlocker.cosmeticJs(view.url) ?: return
         view.evaluateJavascript(js, null)
     }
 
@@ -286,6 +287,9 @@ class BrowserState(private val context: Context) {
             }
         }
         val tab = Tab(nextId++, wv)
+        var lastTouch = 0L
+        var dialogCount = 0
+        wv.setOnTouchListener { _, _ -> lastTouch = System.currentTimeMillis(); false }
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         wv.settings.allowFileAccess = false
@@ -297,12 +301,48 @@ class BrowserState(private val context: Context) {
                 // Runs on a WebView IO thread: never touch view.url here, use the cached page URL.
                 val pageUrl = if (request.isForMainFrame) request.url.toString() else pageUrlCache
                 if (adBlockEnabled && !isBlockerPaused(pageUrl) &&
-                    adBlocker.shouldBlock(pageUrl, request.url.toString())
+                    adBlocker.shouldBlock(
+                        pageUrl, request.url.toString(),
+                        AdBlocker.guessTypes(request.url.toString(), request.requestHeaders?.get("Accept"), request.isForMainFrame),
+                    )
                 ) {
                     blockedInSession = adBlocker.blockedCount
                     return EMPTY_RESPONSE
                 }
                 return super.shouldInterceptRequest(view, request)
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!popupBlockEnabled || isBlockerPaused(pageUrlCache)) return false
+                if (!request.isForMainFrame) return false
+                val target = request.url.toString()
+                val scheme = request.url.scheme?.lowercase() ?: ""
+                val touchedRecently = System.currentTimeMillis() - lastTouch < 1500
+                // App-launch schemes (intent://, market://, custom) fired without a tap are ad redirects.
+                if (scheme != "http" && scheme != "https" && scheme != "about" && scheme != "data" &&
+                    scheme != "blob" && scheme != "file" && scheme != "javascript" && !request.hasGesture() && !touchedRecently
+                ) {
+                    onPopupBlocked()
+                    return true
+                }
+                if (scheme == "http" || scheme == "https") {
+                    // Click-under / ad-host landing pages.
+                    if (adBlockEnabled && adBlocker.shouldBlockNavigation(target)) {
+                        onPopupBlocked()
+                        return true
+                    }
+                    // Script-driven cross-site jump with no tap anywhere near it: auto-redirect ad.
+                    val from = pageUrlCache
+                    if (from != null && !request.isRedirect && !request.hasGesture() && !touchedRecently &&
+                        AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "")
+                    ) {
+                        onPopupBlocked()
+                        return true
+                    }
+                }
+                return false
+            }
+            override fun onPageStarted(view: WebView, startedUrl: String?, favicon: Bitmap?) {
+                dialogCount = 0
             }
             override fun doUpdateVisitedHistory(view: WebView, visitedUrl: String?, isReload: Boolean) {
                 visitedUrl ?: return
@@ -337,6 +377,15 @@ class BrowserState(private val context: Context) {
                 transport.webView = child.webView
                 resultMsg.sendToTarget()
                 return true
+            }
+            // Pages that spam alert()/confirm() loops: after two per page load, silently cancel the rest.
+            override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+                if (popupBlockEnabled && !isBlockerPaused(view.url) && ++dialogCount > 2) { result.cancel(); onPopupBlocked(); return true }
+                return false
+            }
+            override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+                if (popupBlockEnabled && !isBlockerPaused(view.url) && ++dialogCount > 2) { result.cancel(); onPopupBlocked(); return true }
+                return false
             }
             override fun onCloseWindow(window: WebView) {
                 val idx = tabs.indexOfFirst { it.webView === window }
