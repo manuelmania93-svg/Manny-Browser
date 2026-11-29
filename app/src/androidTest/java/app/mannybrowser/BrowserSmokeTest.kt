@@ -245,6 +245,23 @@ class BrowserSmokeTest {
             shot("21-fullscreen-exited")
         } finally { shot("22-fullscreen-final") }
     }
+    @Test fun siteInfoAndSettingsStandalone() {
+        launch()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8765"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("Fixture not loaded", visible("Manny fixture"))
+            clickDesc("Site info")
+            assertTrue("Site info sheet absent", visible(str(R.string.cookies_site_data)))
+            shot("50-site-info")
+            device.pressBack()
+            clickDesc("Menu")
+            click(str(R.string.settings))
+            assertTrue("Settings absent", visible(str(R.string.settings_privacy)))
+            shot("51-settings")
+            click(str(R.string.desktop_site))
+            shot("52-settings-toggled")
+        } finally { shot("53-settings-final") }
+    }
     @Test fun shareAndTabPreviewStandalone() {
         launch()
         try {
