@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -114,6 +115,7 @@ fun MenuSheet(state: BrowserState) {
                     close { state.toggleSitePause() }
                 )
             }
+            MenuRow(Icons.Filled.Security, stringResource(if (state.adBlockEnabled) R.string.ad_blocker_on else R.string.ad_blocker_off), close { state.toggleAdBlock() })
             MenuRow(Icons.Filled.Fullscreen, stringResource(R.string.fullscreen), close { state.enterFullscreen() })
             MenuRow(Icons.Filled.DarkMode, stringResource(R.string.dark_mode), close { state.toggleDark() }) {
                 Checkbox(checked = state.isDark(), onCheckedChange = null)
