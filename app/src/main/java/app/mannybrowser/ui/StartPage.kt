@@ -63,20 +63,16 @@ fun StartPage(state: BrowserState) {
 
     Column(Modifier.fillMaxSize()) {
         var homeSearch by remember { mutableStateOf("") }
-        TextField(
+        AddressPill(
             value = homeSearch,
             onValueChange = { homeSearch = it },
+            imeAction = ImeAction.Search,
+            onSubmit = { if (homeSearch.isNotBlank()) state.navigate(homeSearch) },
+            showSearchIcon = true,
+            hintRes = R.string.search_hint,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            placeholder = { Text(stringResource(R.string.search_hint)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            singleLine = true,
-            shape = RoundedCornerShape(28.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = {
-                if (homeSearch.isNotBlank()) state.navigate(homeSearch)
-            })
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         )
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Manny Browser</string>
+    <string name="address_hint">Search or type URL</string>
     <string name="search_hint">Search or enter address</string>
     <string name="add_shortcut">Add shortcut</string>
     <string name="edit_shortcut">Edit shortcut</string>
@@ -11,6 +12,7 @@
     <string name="delete">Delete</string>
     <string name="remove_favorite">Remove favorite?</string>
     <string name="site_icon">Site icon</string>
+    <string name="add_bookmark">Bookmark this page</string>
     <string name="bookmarks">Bookmarks</string>
     <string name="history">History</string>
     <string name="downloads">Downloads</string>

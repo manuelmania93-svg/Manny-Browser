@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,8 +58,9 @@ fun MenuSheet(state: BrowserState) {
         MenuItem(Icons.Filled.SystemUpdateAlt, R.string.update_title) { it.overlay = Overlay.UPDATE }
     )
     if (hasPage) {
+        items.add(0, MenuItem(Icons.Filled.Star, R.string.add_bookmark) { it.toggleBookmark() })
         items.add(
-            4,
+            5,
             MenuItem(
                 Icons.Filled.PauseCircle,
                 if (pausedHere) R.string.ad_blocker_resume_site else R.string.ad_blocker_pause_site
