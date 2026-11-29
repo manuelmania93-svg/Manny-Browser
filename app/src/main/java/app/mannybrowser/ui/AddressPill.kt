@@ -38,7 +38,8 @@ fun AddressPill(
     imeAction: ImeAction,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
-    showSearchIcon: Boolean = false
+    showSearchIcon: Boolean = false,
+    hintRes: Int = R.string.address_hint
 ) {
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 16.sp,
@@ -74,7 +75,7 @@ fun AddressPill(
                 androidx.compose.foundation.layout.Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         Text(
-                            stringResource(R.string.search_hint),
+                            stringResource(hintRes),
                             style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

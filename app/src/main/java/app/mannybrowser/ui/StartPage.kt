@@ -69,6 +69,7 @@ fun StartPage(state: BrowserState) {
             imeAction = ImeAction.Search,
             onSubmit = { if (homeSearch.isNotBlank()) state.navigate(homeSearch) },
             showSearchIcon = true,
+            hintRes = R.string.search_hint,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)

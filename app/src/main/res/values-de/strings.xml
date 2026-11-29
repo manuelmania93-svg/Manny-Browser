@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Manny Browser</string>
+    <string name="address_hint">Suchen oder URL</string>
     <string name="search_hint">Suchen oder Adresse eingeben</string>
     <string name="add_shortcut">Verknüpfung hinzufügen</string>
     <string name="edit_shortcut">Verknüpfung bearbeiten</string>
