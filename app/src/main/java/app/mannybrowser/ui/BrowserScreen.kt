@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Surface
@@ -78,12 +81,8 @@ fun BrowserScreen(state: BrowserState) {
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val bookmarked = tab?.url?.let { state.bookmarks.any { b -> b.url == it } } == true
-                    IconButton(onClick = { state.toggleBookmark() }) {
-                        Icon(
-                            if (bookmarked) Icons.Filled.Star else Icons.Filled.StarBorder,
-                            contentDescription = stringResource(R.string.bookmarks)
-                        )
+                    IconButton(onClick = { state.goHome() }) {
+                        Icon(Icons.Filled.Home, contentDescription = "Home")
                     }
                     AddressPill(
                         value = urlText,
@@ -92,20 +91,21 @@ fun BrowserScreen(state: BrowserState) {
                         onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
                         modifier = Modifier.weight(1f)
                     )
-                    Box(contentAlignment = Alignment.Center) {
-                        IconButton(onClick = { state.showTabs() }, modifier = Modifier.semantics { contentDescription = "Tabs" }) {
-                            Box(
-                                Modifier.size(26.dp).background(
-                                    MaterialTheme.colorScheme.surfaceVariant, CircleShape
-                                ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("${state.tabs.size}", style = MaterialTheme.typography.labelMedium)
-                            }
+                    IconButton(onClick = { state.shareCurrent() }) {
+                        Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
+                    }
+                    IconButton(onClick = { state.showTabs() }, modifier = Modifier.semantics { contentDescription = "Tabs" }) {
+                        Box(
+                            Modifier.size(26.dp).border(
+                                2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(7.dp)
+                            ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${state.tabs.size}", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     IconButton(onClick = { state.overlay = Overlay.NONE; state.menuOpen = true }) {
-                        Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
                     }
                 }
             }

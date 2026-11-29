@@ -139,8 +139,9 @@ class BrowserSmokeTest {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             assertTrue("WebView did not render Example Domain", visible("Example Domain"))
             shot("04-loaded")
-            // Top star toggles current page, bottom star opens list.
-            device.findObjects(By.desc(str(R.string.bookmarks))).first().click()
+            // Menu entry bookmarks the current page, bottom star opens the list.
+            clickDesc("Menu")
+            click(str(R.string.add_bookmark))
             // The star's Compose handler persists on the app thread after uiautomator's
             // click returns; poll instead of asserting on the same millisecond.
             val bookmarkDeadline = System.currentTimeMillis() + 5000
