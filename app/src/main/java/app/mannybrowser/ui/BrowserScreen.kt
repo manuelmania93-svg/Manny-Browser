@@ -85,23 +85,12 @@ fun BrowserScreen(state: BrowserState) {
                             contentDescription = stringResource(R.string.bookmarks)
                         )
                     }
-                    TextField(
+                    AddressPill(
                         value = urlText,
                         onValueChange = { urlText = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(stringResource(R.string.search_hint)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = {
-                            if (urlText.isNotBlank()) state.navigate(urlText)
-                        }),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        )
+                        imeAction = ImeAction.Go,
+                        onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
+                        modifier = Modifier.weight(1f)
                     )
                     Box(contentAlignment = Alignment.Center) {
                         IconButton(onClick = { state.showTabs() }, modifier = Modifier.semantics { contentDescription = "Tabs" }) {
