@@ -245,6 +245,33 @@ class BrowserSmokeTest {
             shot("21-fullscreen-exited")
         } finally { shot("22-fullscreen-final") }
     }
+    @Test fun mediaDownloaderListsAndDownloads() {
+        launch()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8765/media-test"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("Media fixture not loaded", visible("Media fixture"))
+            val found = device.wait(Until.hasObject(By.desc("Download media")), 20000)
+            assertTrue("Download media button never appeared", found)
+            clickDesc("Download media")
+            assertTrue("clip.mp4 not listed", visible("clip.mp4"))
+            assertTrue("big.png not listed", visible("big.png"))
+            assertTrue("tiny icon must not be listed", !device.hasObject(By.textContains("tiny.png")))
+            shot("60-media-sheet")
+            click("clip.mp4")
+            val dm = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+            var downloaded = false
+            val until = System.currentTimeMillis() + 15000
+            while (!downloaded && System.currentTimeMillis() < until) {
+                dm.query(android.app.DownloadManager.Query()).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE)).startsWith("clip") && cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS)) == android.app.DownloadManager.STATUS_SUCCESSFUL) downloaded = true
+                    }
+                }
+                if (!downloaded) Thread.sleep(500)
+            }
+            assertTrue("Media download did not complete", downloaded)
+        } finally { shot("61-media-final") }
+    }
     @Test fun siteInfoAndSettingsStandalone() {
         launch()
         try {
