@@ -34,7 +34,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-private fun ListShell(title: String, state: BrowserState, content: @Composable () -> Unit) {
+internal fun ListShell(title: String, state: BrowserState, content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) {
             Row(

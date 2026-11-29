@@ -38,7 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-enum class Overlay { NONE, TABS, BOOKMARKS, HISTORY, DOWNLOADS, UPDATE }
+enum class Overlay { NONE, TABS, BOOKMARKS, HISTORY, DOWNLOADS, UPDATE, SETTINGS }
 
 class Tab(val id: Long, val webView: WebView) {
     var url by mutableStateOf<String?>(null)
@@ -69,6 +69,8 @@ class BrowserState(private val context: Context) {
     var fullscreen by mutableStateOf(false)
     var findBarOpen by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
+    var siteInfoOpen by mutableStateOf(false)
+    var desktopSite by mutableStateOf(false)
     // --- Ad & popup blocker ---
     val adBlocker = AdBlocker()
     private val filterLists = FilterLists(context)
@@ -258,6 +260,68 @@ class BrowserState(private val context: Context) {
         darkModeOverride = !isDark()
         stores.darkModeOverride = darkModeOverride
         tabs.forEach { applyDark(it.webView) }
+    }
+
+    fun togglePopupBlock() {
+        popupBlockEnabled = !popupBlockEnabled
+        stores.popupBlockEnabled = popupBlockEnabled
+    }
+
+    fun isBookmarkedNow(): Boolean {
+        val u = currentTab?.url ?: return false
+        return bookmarks.any { it.url == u }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun toggleDesktopSite() {
+        desktopSite = !desktopSite
+        val desktopUa = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        tabs.forEach {
+            val st = it.webView.settings
+            if (desktopSite) st.userAgentString = desktopUa else st.userAgentString = null
+            st.useWideViewPort = desktopSite
+            st.loadWithOverviewMode = desktopSite
+        }
+        currentTab?.let { if (it.url != null) it.webView.reload() }
+    }
+
+    /** Cookies and web storage of one site (host and its parent domains). */
+    fun clearSiteData(url: String?) {
+        val u = url ?: return
+        val host = AdBlocker.hostOf(u) ?: return
+        val cm = CookieManager.getInstance()
+        val parts = host.split('.')
+        val candidates = (0 until (parts.size - 1).coerceAtLeast(1)).map { parts.drop(it).joinToString(".") }
+        for (h in candidates) {
+            for (scheme in listOf("https://", "http://")) {
+                val raw = cm.getCookie(scheme + h) ?: continue
+                raw.split(';').map { it.trim().substringBefore('=') }.filter { it.isNotBlank() }.forEach { name ->
+                    cm.setCookie(scheme + h, "$name=; Max-Age=0; Path=/")
+                    cm.setCookie(scheme + h, "$name=; Max-Age=0; Path=/; Domain=$h")
+                }
+            }
+        }
+        cm.flush()
+        val origin = try { Uri.parse(u).let { "${it.scheme}://${it.authority}" } } catch (e: Exception) { null }
+        if (origin != null) android.webkit.WebStorage.getInstance().deleteOrigin(origin)
+        Toast.makeText(context, context.getString(R.string.site_data_cleared), Toast.LENGTH_SHORT).show()
+        currentTab?.let { if (it.url != null) it.webView.reload() }
+    }
+
+    fun siteCookieCount(url: String?): Int {
+        val u = url ?: return 0
+        val raw = CookieManager.getInstance().getCookie(u) ?: return 0
+        return raw.split(';').count { it.isNotBlank() }
+    }
+
+    fun lastVisitedOf(url: String?): Long? = history.firstOrNull { it.url == url }?.time
+
+    fun clearCookiesAndCache() {
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        android.webkit.WebStorage.getInstance().deleteAllData()
+        tabs.forEach { it.webView.clearCache(true) }
+        Toast.makeText(context, context.getString(R.string.site_data_cleared), Toast.LENGTH_SHORT).show()
     }
 
     fun captureCurrentPreview() {
