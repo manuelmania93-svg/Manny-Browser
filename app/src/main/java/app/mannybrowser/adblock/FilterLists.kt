@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Downloads and caches ABP filter lists (EasyList, EasyPrivacy).
+ * Downloads and caches ABP filter lists (EasyList, EasyPrivacy, uBlock Origin lists, Peter Lowe, EasyList Germany).
  *
  * Lists are fetched at runtime (never bundled), refreshed when older than
  * [STALE_MS], and compiled into [AdBlocker] on a background thread. Blocking
@@ -32,7 +32,11 @@ class FilterLists(private val context: Context) {
             if (f.isFile && f.length() > 0) runCatching { f.readText() }.getOrNull() else null
         }
 
-    fun hasCache(): Boolean = cachedTexts().size == SOURCES.size
+    fun hasCache(): Boolean = cachedTexts().isNotEmpty()
+
+    private val versionFile: File by lazy { File(dir, "lists-version") }
+    private fun listsOutdated(): Boolean =
+        runCatching { versionFile.readText().trim() }.getOrDefault("") != LISTS_VERSION
 
     fun isStale(): Boolean {
         val stamp = runCatching { stampFile.readText().trim().toLong() }.getOrDefault(0L)
@@ -46,7 +50,9 @@ class FilterLists(private val context: Context) {
             val ok = runCatching { download(src.url, File(dir, "${src.name}.txt")); true }.getOrDefault(false)
             if (!ok) allOk = false
         }
+        // Keep going with whatever downloaded: one dead mirror must not cost us the other lists.
         if (allOk) stampFile.writeText(System.currentTimeMillis().toString())
+        if (allOk) versionFile.writeText(LISTS_VERSION)
         return allOk
     }
 
@@ -61,7 +67,9 @@ class FilterLists(private val context: Context) {
                 engine.load(cached)
                 launch(Dispatchers.Main) { onReady() }
             }
-            if (!hasCache() || isStale()) {
+            // Instrumented UI tests that did not seed lists must not download and compile
+            // ~5 MB of rules in the background (slows the emulator, flakes unrelated tests).
+            if (!underInstrumentation() && (!hasCache() || isStale() || listsOutdated())) {
                 if (refreshNow()) {
                     engine.load(cachedTexts())
                     launch(Dispatchers.Main) { onReady() }
@@ -69,6 +77,9 @@ class FilterLists(private val context: Context) {
             }
         }
     }
+
+    private fun underInstrumentation(): Boolean =
+        runCatching { Class.forName("androidx.test.platform.app.InstrumentationRegistry"); true }.getOrDefault(false)
 
     private fun download(url: String, dest: File) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -90,9 +101,17 @@ class FilterLists(private val context: Context) {
 
     companion object {
         const val STALE_MS = 7L * 24 * 60 * 60 * 1000
+        /** Bump when [SOURCES] changes so existing installs fetch the new lists right away. */
+        const val LISTS_VERSION = "2"
+        // Free/open lists only. First two names are kept so older caches stay valid.
         val SOURCES = listOf(
             Source("easylist", "https://easylist.to/easylist/easylist.txt"),
             Source("easyprivacy", "https://easylist.to/easylist/easyprivacy.txt"),
+            Source("ubo-filters", "https://ublockorigin.github.io/uAssets/filters/filters.txt"),
+            Source("ubo-privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.txt"),
+            Source("ubo-badware", "https://ublockorigin.github.io/uAssets/filters/badware.txt"),
+            Source("peter-lowe", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"),
+            Source("easylist-germany", "https://easylist.to/easylistgermany/easylistgermany.txt"),
         )
     }
 }

@@ -9,6 +9,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,9 +64,10 @@ class AdBlockSmokeTest {
     /** Seed tiny deterministic filter lists so no network download is needed. */
     private fun seedFilters() {
         val dir = File(context.filesDir, "filters").apply { mkdirs() }
-        File(dir, "easylist.txt").writeText("||10.0.2.2^\n##.ad-banner\n")
+        File(dir, "easylist.txt").writeText("||10.0.2.2^\n##.ad-banner\n/ad-path/banner\$script\nlocalhost##.sponsor-box\n")
         File(dir, "easyprivacy.txt").writeText("! fixture\n")
         File(dir, "updated-at").writeText(System.currentTimeMillis().toString())
+        File(dir, "lists-version").writeText(app.mannybrowser.adblock.FilterLists.LISTS_VERSION)
     }
 
     private fun launchFresh() {
@@ -169,5 +171,57 @@ class AdBlockSmokeTest {
             assertEquals("real tap must open the tab", "3", countAfter)
             shot("41-popup-gesture-allowed")
         } finally { shot("49-popup-final") }
+    }
+
+    @Test
+    fun pathRulesAndSiteCosmeticRules() {
+        launchFresh()
+        try {
+            openUntil("http://localhost:8765/adblock-v2-test", "KEEP-ME-VISIBLE")
+            Thread.sleep(3000) // cosmetic passes + any late script
+            assertTrue("normal content must stay", visible("KEEP-ME-VISIBLE", 3000))
+            assertTrue("path rule must block the ad script", visible("PATH-AD-PENDING", 3000))
+            assertFalse("blocked script must not run", visible("PATH-AD-LOADED", 1500))
+            assertFalse("site-specific cosmetic rule must hide the box", visible("SITE-RULE-SHOULD-HIDE", 1500))
+            shot("50-adblock-v2-path-and-site-rules")
+        } finally { shot("59-adblock-v2-final") }
+    }
+
+    @Test
+    fun gesturelessCrossSiteRedirectIsBlocked() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/redirect-test")
+            assertTrue("redirect fixture must load", visible("Redirect fixture"))
+            Thread.sleep(5000) // script fires location.href after 2.5s
+            assertTrue("page must stay put", visible("STAYING-HERE", 3000))
+            assertFalse("redirect target must not load", visible("Popup landing", 1500))
+            shot("60-redirect-blocked")
+        } finally { shot("69-redirect-final") }
+    }
+
+    /** Real lists end to end: download all sources, compile, block a known ad URL. Timing goes to the evidence folder. */
+    @Test
+    fun realListsDownloadCompileAndBlock() {
+        val lists = app.mannybrowser.adblock.FilterLists(context)
+        val t0 = System.currentTimeMillis()
+        assertTrue("all lists must download", lists.refreshNow())
+        val t1 = System.currentTimeMillis()
+        val engine = app.mannybrowser.adblock.AdBlocker()
+        engine.load(lists.cachedTexts())
+        val t2 = System.currentTimeMillis()
+        val c = engine.compiled!!
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / 1048576
+        val dir = File(context.getExternalFilesDir(null), "manny-evidence").apply { mkdirs() }
+        File(dir, "real-lists.txt").writeText(
+            "lists=${lists.cachedTexts().size} rules=${c.ruleCount} download_ms=${t1 - t0} compile_ms=${t2 - t1} heap_mb=$usedMb\n")
+        assertTrue("expected a big rule set, got ${c.ruleCount}", c.ruleCount > 50000)
+        assertTrue(engine.shouldBlock("https://news.example/", "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"))
+        assertTrue(engine.shouldBlock("https://news.example/", "https://www.google-analytics.com/analytics.js"))
+        assertFalse(engine.shouldBlock("https://news.example/", "https://news.example/static/app.js"))
+        val t3 = System.currentTimeMillis()
+        repeat(2000) { engine.shouldBlock("https://news.example/", "https://cdn.news.example/assets/img$it.png?x=1") }
+        File(dir, "real-lists.txt").appendText("lookup_2000_ms=${System.currentTimeMillis() - t3}\n")
     }
 }
