@@ -33,7 +33,17 @@ class BrowserSmokeTest {
         device.dumpWindowHierarchy(File(dir, "$language-$name.xml"))
     }
     private fun visible(text: String) = device.wait(Until.hasObject(By.textContains(text)), 20000)
+    /** The menu is a scrolling sheet: swipe it up until the entry is on screen. */
+    private fun reveal(text: String) {
+        repeat(5) {
+            if (device.wait(Until.hasObject(By.textContains(text)), 1500)) return
+            val w = device.displayWidth; val h = device.displayHeight
+            device.swipe(w / 2, (h * 0.85).toInt(), w / 2, (h * 0.35).toInt(), 12)
+            device.waitForIdle()
+        }
+    }
     private fun click(text: String) {
+        reveal(text)
         assertTrue("Missing $text", visible(text))
         repeat(3) {
             try { device.findObject(By.text(text))?.let { node -> node.click(); device.waitForIdle(); return } }

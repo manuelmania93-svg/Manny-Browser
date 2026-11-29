@@ -47,7 +47,7 @@ import app.mannybrowser.R
 @Composable
 private fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
@@ -66,7 +66,10 @@ fun MenuSheet(state: BrowserState) {
     val bookmarked = state.isBookmarkedNow()
     fun close(action: () -> Unit) = { state.menuOpen = false; action() }
 
-    ModalBottomSheet(onDismissRequest = { state.menuOpen = false }) {
+    ModalBottomSheet(
+        onDismissRequest = { state.menuOpen = false },
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (hasPage) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {

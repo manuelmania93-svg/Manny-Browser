@@ -42,7 +42,17 @@ class AdBlockSmokeTest {
         device.takeScreenshot(File(dir, "$language-$name.png"))
     }
     private fun visible(text: String, ms: Long = 20000) = device.wait(Until.hasObject(By.textContains(text)), ms)
+    /** The menu is a scrolling sheet: swipe it up until the entry is on screen. */
+    private fun reveal(text: String) {
+        repeat(5) {
+            if (device.wait(Until.hasObject(By.textContains(text)), 1500)) return
+            val w = device.displayWidth; val h = device.displayHeight
+            device.swipe(w / 2, (h * 0.85).toInt(), w / 2, (h * 0.35).toInt(), 12)
+            device.waitForIdle()
+        }
+    }
     private fun click(text: String) {
+        reveal(text)
         assertTrue("Missing $text", visible(text))
         repeat(3) {
             try { device.findObject(By.textContains(text))?.let { it.click(); device.waitForIdle(); Thread.sleep(350); return } }
