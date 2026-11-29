@@ -67,7 +67,9 @@ class FilterLists(private val context: Context) {
                 engine.load(cached)
                 launch(Dispatchers.Main) { onReady() }
             }
-            if (!hasCache() || isStale() || listsOutdated()) {
+            // Instrumented UI tests that did not seed lists must not download and compile
+            // ~5 MB of rules in the background (slows the emulator, flakes unrelated tests).
+            if (!underInstrumentation() && (!hasCache() || isStale() || listsOutdated())) {
                 if (refreshNow()) {
                     engine.load(cachedTexts())
                     launch(Dispatchers.Main) { onReady() }
@@ -75,6 +77,9 @@ class FilterLists(private val context: Context) {
             }
         }
     }
+
+    private fun underInstrumentation(): Boolean =
+        runCatching { Class.forName("androidx.test.platform.app.InstrumentationRegistry"); true }.getOrDefault(false)
 
     private fun download(url: String, dest: File) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

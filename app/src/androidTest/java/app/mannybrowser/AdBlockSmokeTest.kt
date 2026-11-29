@@ -199,4 +199,29 @@ class AdBlockSmokeTest {
             shot("60-redirect-blocked")
         } finally { shot("69-redirect-final") }
     }
+
+    /** Real lists end to end: download all sources, compile, block a known ad URL. Timing goes to the evidence folder. */
+    @Test
+    fun realListsDownloadCompileAndBlock() {
+        val lists = app.mannybrowser.adblock.FilterLists(context)
+        val t0 = System.currentTimeMillis()
+        assertTrue("all lists must download", lists.refreshNow())
+        val t1 = System.currentTimeMillis()
+        val engine = app.mannybrowser.adblock.AdBlocker()
+        engine.load(lists.cachedTexts())
+        val t2 = System.currentTimeMillis()
+        val c = engine.compiled!!
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / 1048576
+        val dir = File(context.getExternalFilesDir(null), "manny-evidence").apply { mkdirs() }
+        File(dir, "real-lists.txt").writeText(
+            "lists=${lists.cachedTexts().size} rules=${c.ruleCount} download_ms=${t1 - t0} compile_ms=${t2 - t1} heap_mb=$usedMb\n")
+        assertTrue("expected a big rule set, got ${c.ruleCount}", c.ruleCount > 50000)
+        assertTrue(engine.shouldBlock("https://news.example/", "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"))
+        assertTrue(engine.shouldBlock("https://news.example/", "https://www.google-analytics.com/analytics.js"))
+        assertFalse(engine.shouldBlock("https://news.example/", "https://news.example/static/app.js"))
+        val t3 = System.currentTimeMillis()
+        repeat(2000) { engine.shouldBlock("https://news.example/", "https://cdn.news.example/assets/img$it.png?x=1") }
+        File(dir, "real-lists.txt").appendText("lookup_2000_ms=${System.currentTimeMillis() - t3}\n")
+    }
 }
