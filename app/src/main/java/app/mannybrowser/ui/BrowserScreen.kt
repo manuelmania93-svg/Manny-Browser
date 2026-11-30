@@ -239,7 +239,7 @@ private fun Modifier.doubleTapOpens(onDouble: () -> Unit): Modifier = this.point
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val up1 = withTimeoutOrNull(250) { waitForUpOrCancellation(PointerEventPass.Initial) }
         if (up1 != null) {
-            val down2 = withTimeoutOrNull(300) { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial) }
+            val down2 = withTimeoutOrNull(350) { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial) }
             if (down2 != null) onDouble()
         }
     }
