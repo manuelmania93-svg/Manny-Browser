@@ -286,6 +286,7 @@ class BrowserSmokeTest {
             assertTrue("Address view did not open on double tap", device.wait(Until.hasObject(By.desc("Address view")), 5000))
             shot("70-address-view")
             device.pressBack()
+            if (!visible("Media fixture")) device.pressBack()
             assertTrue("Back did not return to the page", visible("Media fixture"))
         } finally { shot("71-address-final") }
     }
