@@ -83,4 +83,6 @@
     <string name="cookies_count_tap">%1$d cookies in use. Tap to clear.</string>
     <string name="site_data_cleared">Data cleared</string>
     <string name="last_visit_today">Last visited today at %1$s</string>
+    <string name="ungroup_tab">Ungroup</string>
+    <string name="drop_to_ungroup">Drop here to remove from group</string>
 </resources>
