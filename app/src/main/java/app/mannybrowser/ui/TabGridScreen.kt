@@ -42,6 +42,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +94,11 @@ fun TabGridScreen(state: BrowserState) {
     var nameDialogFor by remember { mutableStateOf<Long?>(null) }
     var colorDialogFor by remember { mutableStateOf<Long?>(null) }
     var createDialogFor by remember { mutableStateOf<List<Long>?>(null) }
+    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragPointer by remember { mutableStateOf(Offset.Zero) }
+    val dropTarget: String? = dragKey?.let { dk -> bounds.entries.firstOrNull { it.key != dk && it.value.contains(dragPointer) }?.key }
 
     val searching = query.isNotBlank()
     val matches: (Tab) -> Boolean = { tab ->
@@ -109,6 +123,25 @@ fun TabGridScreen(state: BrowserState) {
         cards.clear()
         state.tabGroups.filter { it.name.contains(query, true) }.forEach { cards += Card.Manual(it) }
         state.tabs.filter { matches(it) }.forEach { cards += Card.Single(it) }
+    }
+
+    fun cardTabIds(c: Card): List<Long> = when (c) {
+        is Card.Single -> listOf(c.tab.id)
+        is Card.AutoGroup -> c.tabIds
+        is Card.Manual -> c.group.tabIds.toList()
+    }
+    fun dropDragged() {
+        val dk = dragKey
+        val target = dropTarget
+        dragKey = null; dragDelta = Offset.Zero
+        if (dk == null || target == null) return
+        val dragged = cards.firstOrNull { it.key == dk } ?: return
+        val dest = cards.firstOrNull { it.key == target } ?: return
+        if (dest is Card.Manual) {
+            state.addToGroup(dest.group.id, cardTabIds(dragged))
+        } else {
+            createDialogFor = (cardTabIds(dest) + cardTabIds(dragged)).distinct()
+        }
     }
 
     val expanded = cards.firstOrNull { it.key == expandedKey }
@@ -186,6 +219,31 @@ fun TabGridScreen(state: BrowserState) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(cards, key = { it.key }) { card ->
+                      val isDragged = dragKey == card.key
+                      val isTarget = dropTarget == card.key
+                      Box(
+                        Modifier
+                            .zIndex(if (isDragged) 1f else 0f)
+                            .onGloballyPositioned { bounds[card.key] = it.boundsInRoot() }
+                            .graphicsLayer {
+                                if (isDragged) { translationX = dragDelta.x; translationY = dragDelta.y; scaleX = 0.92f; scaleY = 0.92f; alpha = 0.9f }
+                            }
+                            .then(if (isTarget) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier)
+                            .then(if (!selecting && card !is Card.Manual) Modifier.pointerInput(card.key) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { off ->
+                                        dragKey = card.key; dragDelta = Offset.Zero
+                                        dragPointer = (bounds[card.key]?.topLeft ?: Offset.Zero) + off
+                                    },
+                                    onDrag = { change, delta ->
+                                        change.consume()
+                                        dragDelta += delta; dragPointer += delta
+                                    },
+                                    onDragEnd = { dropDragged() },
+                                    onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
+                                )
+                            } else Modifier)
+                      ) {
                         when (card) {
                             is Card.Single -> TabCard(state, card.tab, selecting,
                                 checked = card.tab.id in selected.value,
@@ -219,6 +277,7 @@ fun TabGridScreen(state: BrowserState) {
                                 onSelectTabs = { selecting = true },
                                 onOpen = { expandedKey = card.key })
                         }
+                      }
                     }
                 }
             }
