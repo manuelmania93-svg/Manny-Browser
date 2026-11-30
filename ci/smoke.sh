@@ -13,18 +13,29 @@ LOG_PID=$!
 trap 'kill "$FIXTURE_PID" "$LOG_PID" 2>/dev/null || true' EXIT
 run_instrumentation() { # run_instrumentation <language> <out-file> [class-filter]
   local language="$1" out="$2" filter="${3:-}"
-  adb wait-for-device
-  adb shell cmd locale set-app-locales app.mannybrowser --locales "$language"
+  # Every adb call is bounded: a dead/offline emulator makes unbounded adb calls
+  # block forever (run 46405484270 burned 28 min this way until the job timeout).
+  if ! timeout 120 adb wait-for-device; then
+    adb reconnect offline 2>/dev/null || true
+    if ! timeout 120 adb wait-for-device; then
+      echo "device never came back online" | tee -a "$out"
+      return 0
+    fi
+  fi
+  timeout 60 adb shell cmd locale set-app-locales app.mannybrowser --locales "$language" || true
   # Fresh app state per invocation: leftover bookmarks/tabs from a previous
   # locale or a failed full run make retried methods fail deterministically.
-  adb shell pm clear app.mannybrowser
-  adb shell am force-stop app.mannybrowser
+  timeout 60 adb shell pm clear app.mannybrowser || true
+  timeout 30 adb shell am force-stop app.mannybrowser || true
+  # 15 min bound per invocation: the full suite takes ~7 min; a killed run has
+  # no result marker, so run_until_complete treats it as an infra crash and
+  # restarts fresh instead of hanging to the job timeout.
   if [ -n "$filter" ]; then
-    adb shell am instrument -w -e class "$filter" app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out" || true
+    timeout 900 adb shell am instrument -w -e class "$filter" app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out" || true
   else
-    adb shell am instrument -w app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out" || true
+    timeout 900 adb shell am instrument -w app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out" || true
   fi
-  adb pull /sdcard/Android/data/app.mannybrowser/files/manny-evidence/. evidence/ || true
+  timeout 60 adb pull /sdcard/Android/data/app.mannybrowser/files/manny-evidence/. evidence/ || true
 }
 
 # A completed instrumentation run always ends with a result marker. When adb or
