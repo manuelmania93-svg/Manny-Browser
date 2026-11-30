@@ -66,6 +66,25 @@ object MediaSniffer {
         return "$base.$ext"
     }
 
+    /**
+     * Readable file name. Sites often serve files as hashes ("b8b34fa7851b5_QG8vWO14tN_part1.mp4").
+     * When the URL name looks opaque and the page has a title, use the title, keeping a "part N" marker.
+     */
+    fun friendlyName(name: String, pageTitle: String?): String {
+        val title = pageTitle?.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        if (title.isBlank()) return name
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        val part = Regex("[_-]?part[_-]?(\\d+)$", RegexOption.IGNORE_CASE).find(base)
+        val core = if (part != null) base.removeRange(part.range) else base
+        val opaque = !core.contains(' ') && core.length >= 12 &&
+            core.any { it.isDigit() } && core.any { it.isLetter() }
+        if (!opaque) return name
+        val t = title.take(80).trim()
+        return if (part != null) "$t (part ${part.groupValues[1]})$ext" else "$t$ext"
+    }
+
     fun fromRequest(url: String, mime: String?, referer: String?): FoundMedia? {
         val kind = classifyRequest(url, mime) ?: return null
         return build(url, kind, referer)

@@ -133,10 +133,11 @@ class BrowserState(private val context: Context) {
             CookieManager.getInstance().getCookie(m.url)?.let { req.addRequestHeader("Cookie", it) }
             req.addRequestHeader("User-Agent", currentTab?.webView?.settings?.userAgentString ?: "")
             m.referer?.let { req.addRequestHeader("Referer", it) }
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, m.name)
+            val fileName = app.mannybrowser.media.MediaSniffer.friendlyName(m.name, currentTab?.title)
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            Toast.makeText(context, "Downloading " + m.name, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Downloading " + fileName, Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
             Toast.makeText(context, "Download could not be started", Toast.LENGTH_LONG).show()
         }

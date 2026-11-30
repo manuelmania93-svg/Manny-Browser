@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
@@ -44,7 +45,7 @@ fun MediaSheet(state: BrowserState) {
                 Text("Nothing found.", modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             } else {
                 LazyColumn {
-                    items(items) { m -> MediaRow(m) { state.downloadMedia(m); state.mediaSheetOpen = false } }
+                    items(items) { m -> MediaRow(m) { state.downloadMedia(m); state.mediaSheetOpen = false; state.overlay = app.mannybrowser.Overlay.DOWNLOADS } }
                 }
             }
         }
@@ -66,13 +67,16 @@ private fun MediaRow(m: FoundMedia, onClick: () -> Unit) {
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(
-                m.note ?: m.url,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                m.url,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (m.note != null) Text(m.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        androidx.compose.material3.IconButton(onClick = {
+            clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.url))
+        }) { Icon(Icons.Filled.ContentCopy, contentDescription = "Copy link") }
         if (m.downloadable) Icon(Icons.Filled.Download, contentDescription = "Download " + m.name)
     }
 }

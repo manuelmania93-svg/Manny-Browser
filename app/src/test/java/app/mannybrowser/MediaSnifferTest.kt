@@ -59,4 +59,11 @@ class MediaSnifferTest {
         assertEquals(1, out.size)
         assertEquals(MediaKind.AUDIO, out[0].kind)
     }
+
+    @Test fun opaqueNamesUsePageTitleKeepingPart() {
+        assertEquals("My Clip (part 1).mp4", MediaSniffer.friendlyName("b8b34fa7851b5_QG8vWO14tN_part1.mp4", "My Clip"))
+        assertEquals("My Clip.mp4", MediaSniffer.friendlyName("b8b34fa7851b5QG8vWO14tN.mp4", "My: Clip"))
+        assertEquals("holiday.mp4", MediaSniffer.friendlyName("holiday.mp4", "My Clip"))
+        assertEquals("b8b34fa7851b5.mp4", MediaSniffer.friendlyName("b8b34fa7851b5.mp4", ""))
+    }
 }
