@@ -13,10 +13,10 @@ class AdBlockerTest {
         [Adblock Plus 2.0]
         ! Comment line
         ||doubleclick.net^
-        ||ads.example.com^$third-party
-        ||restricted-ads.com^$third-party,domain=foo.com
+        ||ads.example.com^${'$'}third-party
+        ||restricted-ads.com^${'$'}third-party,domain=foo.com
         ||pagead2.googlesyndication.com^
-        ||tracker.io^$script,third-party
+        ||tracker.io^${'$'}script,third-party
         ##.ad-banner
         ##ad_container
         ##.complex > .selector
@@ -82,7 +82,7 @@ class AdBlockerTest {
 
     @Test
     fun resourceTypeOptionIsEvaluated() {
-        val e = AdBlocker().apply { load(listOf("||img-ads.net/banner\$image\n||both.net/x\$script,~third-party")) }
+        val e = AdBlocker().apply { load(listOf("||img-ads.net/banner\$image\n||both.net/x\${'$'}script,~third-party")) }
         assertTrue(e.shouldBlock("https://a.com/", "https://img-ads.net/banner.png", AdBlocker.TYPE_IMAGE))
         assertFalse(e.shouldBlock("https://a.com/", "https://img-ads.net/banner.js", AdBlocker.TYPE_SCRIPT))
         assertTrue(e.shouldBlock("https://both.net/", "https://both.net/x", AdBlocker.TYPE_SCRIPT))
