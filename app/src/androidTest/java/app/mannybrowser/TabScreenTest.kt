@@ -204,6 +204,9 @@ class TabScreenTest {
         open("http://localhost:8765")
         open("http://127.0.0.1:8765/second")
         tabs()
+        // Drag-to-group is a grid gesture; the overview now opens on the collection list.
+        clickDesc(str(R.string.toggle_layout))
+        Thread.sleep(500)
         assertTrue("First card", visible("Manny fixture"))
         assertTrue("Second card", visible("Second fixture"))
         val a = boundsFromSnapshot("text", "Manny fixture")!!

@@ -219,6 +219,8 @@ class BrowserSmokeTest {
             shot("12-share-chooser")
             device.pressBack()
             clickDesc("Tabs")
+            // Previews live on the grid cards; the overview now opens on the collection list.
+            clickDesc(str(R.string.toggle_layout))
             assertTrue("Loaded page preview missing", device.wait(Until.hasObject(By.desc("Page preview")), 10000))
             shot("13-page-preview")
             click(str(R.string.new_tab))
@@ -318,6 +320,7 @@ class BrowserSmokeTest {
             shot("23-share-standalone")
             device.pressBack()
             clickDesc("Tabs")
+            clickDesc(str(R.string.toggle_layout))
             assertTrue("Actual page preview absent", device.wait(Until.hasObject(By.desc("Page preview")), 10000))
             shot("24-tabs-standalone")
             click(str(R.string.new_tab))

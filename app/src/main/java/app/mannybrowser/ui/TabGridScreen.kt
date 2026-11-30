@@ -270,6 +270,7 @@ fun TabGridScreen(state: BrowserState) {
                                     color = GroupColors[kotlin.math.abs(card.site.hashCode()) % GroupColors.size],
                                     title = stringResource(R.string.tab_count, card.tabIds.size),
                                     site = card.site,
+                                    count = null,
                                     updatedAt = members.maxOfOrNull { it.updatedAt } ?: 0L,
                                     menuOpen = autoMenuFor == card.key,
                                     onMenu = { open -> autoMenuFor = if (open) card.key else null },
@@ -294,6 +295,7 @@ fun TabGridScreen(state: BrowserState) {
                                     color = GroupColors[card.group.colorIndex % GroupColors.size],
                                     title = card.group.name,
                                     site = null,
+                                    count = members.size,
                                     updatedAt = maxOf(card.group.updatedAt, members.maxOfOrNull { it.updatedAt } ?: 0L),
                                     menuOpen = groupMenuFor == card.group.id,
                                     onMenu = { open -> groupMenuFor = if (open) card.group.id else null },
@@ -849,7 +851,7 @@ private fun GroupMosaic(members: List<Tab>) {
 /** One group card in the collection list: mosaic, colored dot, title, updated line, overflow menu. */
 @Composable
 private fun GroupListCard(
-    members: List<Tab>, color: Color, title: String, site: String?, updatedAt: Long,
+    members: List<Tab>, color: Color, title: String, site: String?, count: Int?, updatedAt: Long,
     menuOpen: Boolean, onMenu: (Boolean) -> Unit, onOpen: () -> Unit,
     menuItems: @Composable ColumnScope.() -> Unit
 ) {
@@ -872,6 +874,13 @@ private fun GroupListCard(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (count != null) {
+                        Text(stringResource(R.string.tab_count, count),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  ·  ", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (site != null) {
                         // Keep the host as its own exact text node: the smoke test locates the card by it.
                         Text(site, style = MaterialTheme.typography.labelSmall,
