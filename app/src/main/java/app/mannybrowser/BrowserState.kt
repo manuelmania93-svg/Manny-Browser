@@ -179,6 +179,17 @@ class BrowserState(private val context: Context) {
         persistSession()
     }
 
+    /** Tabs the user pulled out of a group: they stay single cards instead of re-joining the same-site auto group. */
+    val autoGroupOptOut = mutableStateListOf<Long>()
+
+    /** Takes a tab out of its manual group (or out of its same-site auto group) and keeps it as a loose tab. */
+    fun removeFromGroup(tabId: Long) {
+        tabGroups.forEach { g -> g.tabIds.remove(tabId) }
+        tabGroups.removeAll { it.tabIds.isEmpty() }
+        if (tabId !in autoGroupOptOut) autoGroupOptOut.add(tabId)
+        persistSession()
+    }
+
     fun renameGroup(groupId: Long, name: String) {
         tabGroups.firstOrNull { it.id == groupId }?.let { it.name = name.trim().ifBlank { it.name } }
         persistSession()

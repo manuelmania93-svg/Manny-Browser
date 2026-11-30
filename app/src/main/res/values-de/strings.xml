@@ -83,4 +83,6 @@
     <string name="cookies_count_tap">%1$d Cookies im Einsatz. Zum Löschen tippen.</string>
     <string name="site_data_cleared">Daten gelöscht</string>
     <string name="last_visit_today">Heute zuletzt besucht um %1$s</string>
+    <string name="ungroup_tab">Lösen</string>
+    <string name="drop_to_ungroup">Hier ablegen, um aus der Gruppe zu entfernen</string>
 </resources>

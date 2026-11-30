@@ -114,11 +114,12 @@ fun TabGridScreen(state: BrowserState) {
         }
     }
     val manualIds = state.tabGroups.flatMap { it.tabIds }.toSet()
-    val loose = state.tabs.filter { it.id !in manualIds && matches(it) }
+    val loose = state.tabs.filter { it.id !in manualIds && it.id !in state.autoGroupOptOut && matches(it) }
     TabGroups.group(loose.map { TabGroups.Entry(it.id, it.url) }).forEach { g ->
         if (g.tabIds.size > 1 && g.site != null) cards += Card.AutoGroup(g.site, g.tabIds)
         else g.tabIds.forEach { id -> state.tabs.firstOrNull { it.id == id }?.let { cards += Card.Single(it) } }
     }
+    state.tabs.filter { it.id !in manualIds && it.id in state.autoGroupOptOut && matches(it) }.forEach { cards += Card.Single(it) }
     if (searching) {
         cards.clear()
         state.tabGroups.filter { it.name.contains(query, true) }.forEach { cards += Card.Manual(it) }
@@ -193,6 +194,7 @@ fun TabGridScreen(state: BrowserState) {
 
             if (expanded != null && expandMembers != null) {
                 MemberGrid(state, expandMembers, selecting, selected.value,
+                    onUngroup = { id -> state.removeFromGroup(id) },
                     onSelect = { id ->
                         selected.value = selected.value.let { if (id in it) it - id else it + id }
                     },
@@ -424,17 +426,68 @@ private fun ExpandedHeader(state: BrowserState, card: Card, onBack: () -> Unit) 
 @Composable
 private fun MemberGrid(
     state: BrowserState, members: List<Tab>, selecting: Boolean, selected: Set<Long>,
-    onSelect: (Long) -> Unit, onOpen: (Tab) -> Unit
+    onUngroup: (Long) -> Unit, onSelect: (Long) -> Unit, onOpen: (Tab) -> Unit
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize().padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(members, key = { it.id }) { tab ->
-            TabCard(state, tab, selecting, checked = tab.id in selected,
-                onToggleSelect = { onSelect(tab.id) }, onOpen = { onOpen(tab) })
+    val bounds = remember { mutableStateMapOf<Long, Rect>() }
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragPointer by remember { mutableStateOf(Offset.Zero) }
+    var stripBounds by remember { mutableStateOf<Rect?>(null) }
+    val overStrip = dragId != null && stripBounds?.contains(dragPointer) == true
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(members, key = { it.id }) { tab ->
+                val isDragged = dragId == tab.id
+                Box(
+                    Modifier
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .onGloballyPositioned { bounds[tab.id] = it.boundsInRoot() }
+                        .graphicsLayer {
+                            if (isDragged) { translationX = dragDelta.x; translationY = dragDelta.y; scaleX = 0.92f; scaleY = 0.92f; alpha = 0.9f }
+                        }
+                        .then(if (!selecting) Modifier.pointerInput(tab.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { off ->
+                                    dragId = tab.id; dragDelta = Offset.Zero
+                                    dragPointer = (bounds[tab.id]?.topLeft ?: Offset.Zero) + off
+                                },
+                                onDrag = { change, delta ->
+                                    change.consume()
+                                    dragDelta += delta; dragPointer += delta
+                                },
+                                onDragEnd = {
+                                    val id = dragId
+                                    val drop = stripBounds?.contains(dragPointer) == true
+                                    dragId = null; dragDelta = Offset.Zero
+                                    if (id != null && drop) onUngroup(id)
+                                },
+                                onDragCancel = { dragId = null; dragDelta = Offset.Zero }
+                            )
+                        } else Modifier)
+                ) {
+                    TabCard(state, tab, selecting, checked = tab.id in selected,
+                        onToggleSelect = { onSelect(tab.id) }, onOpen = { onOpen(tab) },
+                        onRemove = { onUngroup(tab.id) })
+                }
+            }
+        }
+        if (dragId != null) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).height(72.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (overStrip) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer)
+                    .onGloballyPositioned { stripBounds = it.boundsInRoot() }
+                    .semantics { contentDescription = "Remove from group drop zone" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(stringResource(R.string.drop_to_ungroup),
+                    color = if (overStrip) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)
+            }
         }
     }
 }
@@ -453,7 +506,7 @@ private fun SelectBadge(checked: Boolean, label: String) {
 @Composable
 private fun TabCard(
     state: BrowserState, tab: Tab, selecting: Boolean, checked: Boolean,
-    onToggleSelect: () -> Unit, onOpen: () -> Unit
+    onToggleSelect: () -> Unit, onOpen: () -> Unit, onRemove: (() -> Unit)? = null
 ) {
     val label = tab.title.ifBlank { tab.url ?: stringResource(R.string.new_tab) }
     val active = state.currentTab?.id == tab.id
@@ -474,6 +527,10 @@ private fun TabCard(
             if (selecting) {
                 SelectBadge(checked, label)
             } else {
+                if (onRemove != null) {
+                    Text(stringResource(R.string.ungroup_tab), Modifier.clickable(onClick = onRemove).padding(horizontal = 6.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
                 IconButton(onClick = {
                     val index = state.tabs.indexOfFirst { it.id == tab.id }
                     if (index >= 0) state.closeTab(index)
