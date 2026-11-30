@@ -49,6 +49,9 @@ class Tab(val id: Long, val webView: WebView) {
     var favicon by mutableStateOf<Bitmap?>(null)
     /** Media found on the current page (network sniffer + page scan); cleared when a new page starts. */
     val foundMedia = mutableStateListOf<app.mannybrowser.media.FoundMedia>()
+    /** Opened via window.open / target=_blank. Auto-closed when its load is ad-blocked or it stays
+     *  about:blank; cleared once real content finishes loading so legit popups become normal tabs. */
+    var isPopup: Boolean = false
 }
 
 /** Manually created, named and colored tab group. Lives as long as its tabs (in-memory, like tabs). */
@@ -102,6 +105,12 @@ class BrowserState(private val context: Context) {
         stores.setBlockerPaused(host, !paused)
         blockerPausedSites = stores.blockerPausedSites()
         t.webView.reload()
+    }
+
+    /** Closes a popup tab that turned out to be an ad (blocked load) or a dead about:blank shell. */
+    private fun closePopupTab(tab: Tab) {
+        val idx = tabs.indexOfFirst { it.id == tab.id }
+        if (idx >= 0) { onPopupBlocked(); closeTab(idx) }
     }
 
     private fun onPopupBlocked() {
@@ -458,6 +467,9 @@ class BrowserState(private val context: Context) {
                     )
                 ) {
                     blockedInSession = adBlocker.blockedCount
+                    if (request.isForMainFrame && tab.isPopup) {
+                        mediaHandler.post { closePopupTab(tab) }
+                    }
                     return EMPTY_RESPONSE
                 }
                 app.mannybrowser.media.MediaSniffer.fromRequest(request.url.toString(), null, pageUrl)?.let { found ->
@@ -481,7 +493,7 @@ class BrowserState(private val context: Context) {
                 if (scheme == "http" || scheme == "https") {
                     // Click-under / ad-host landing pages.
                     if (adBlockEnabled && adBlocker.shouldBlockNavigation(target)) {
-                        onPopupBlocked()
+                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else onPopupBlocked()
                         return true
                     }
                     // Script-driven cross-site jump with no tap anywhere near it: auto-redirect ad.
@@ -489,7 +501,7 @@ class BrowserState(private val context: Context) {
                     if (from != null && !request.isRedirect && !request.hasGesture() && !touchedRecently &&
                         AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "")
                     ) {
-                        onPopupBlocked()
+                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else onPopupBlocked()
                         return true
                     }
                 }
@@ -511,6 +523,19 @@ class BrowserState(private val context: Context) {
             }
             override fun onPageFinished(view: WebView, finishedUrl: String?) {
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
+                if (tab.isPopup) {
+                    if (finishedUrl == null || finishedUrl == "about:blank") {
+                        view.postDelayed({
+                            if (tabs.any { it.id == tab.id } && tab.isPopup &&
+                                (view.url == null || view.url == "about:blank") && tab.url == null
+                            ) {
+                                closePopupTab(tab)
+                            }
+                        }, 1500)
+                    } else {
+                        tab.isPopup = false
+                    }
+                }
                 scanPageForMedia(tab, view)
                 view.postDelayed({ scanPageForMedia(tab, view) }, 2500)
                 injectCosmeticFilters(view)
@@ -530,6 +555,7 @@ class BrowserState(private val context: Context) {
                     return false
                 }
                 val child = newTab()
+                child.isPopup = true
                 val transport = resultMsg.obj as WebView.WebViewTransport
                 transport.webView = child.webView
                 resultMsg.sendToTarget()

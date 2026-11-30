@@ -47,7 +47,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.positionChange
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
@@ -82,6 +89,52 @@ private sealed class Card(val key: String) {
     class Manual(val group: TabGroup) : Card("group:${group.id}")
 }
 
+/**
+ * Long-press-then-drag that survives real fingers. The library detectDragGesturesAfterLongPress
+ * cancels when the finger drifts past touch slop DURING the long-press wait (injected CI touches
+ * never drift, real ones do, so the emulator test passed while the drag never started on a phone).
+ * Here the pointer is held (events consumed) while waiting, so only lifting the finger cancels.
+ */
+private suspend fun PointerInputScope.detectDragGesturesAfterLongPressHeld(
+    onDragStart: (Offset) -> Unit,
+    onDrag: (PointerInputChange, Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false)
+    val cancelSlop = 48.dp.toPx() // forgiving: real fingers wobble while holding
+    var moved = 0f
+    var last = down.position
+    val cancelledEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitPointerEventScope
+                if (!change.pressed) return@awaitPointerEventScope
+                moved += (change.position - last).getDistance()
+                last = change.position
+                if (moved > cancelSlop) return@awaitPointerEventScope // a real scroll: stop holding, the grid takes over
+                change.consume()
+            }
+        }
+    }
+    if (cancelledEarly != null) return@awaitEachGesture
+    onDragStart(down.position)
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null || !change.pressed) {
+                onDragEnd()
+                return@awaitPointerEventScope
+            }
+            val delta = change.positionChange()
+            change.consume()
+            onDrag(change, delta)
+        }
+    }
+}
+
 @Composable
 fun TabGridScreen(state: BrowserState) {
     var listMode by remember { mutableStateOf(false) }
@@ -95,6 +148,7 @@ fun TabGridScreen(state: BrowserState) {
     var colorDialogFor by remember { mutableStateOf<Long?>(null) }
     var createDialogFor by remember { mutableStateOf<List<Long>?>(null) }
     val bounds = remember { mutableStateMapOf<String, Rect>() }
+    val haptics = LocalHapticFeedback.current
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
     var dragPointer by remember { mutableStateOf(Offset.Zero) }
@@ -234,8 +288,9 @@ fun TabGridScreen(state: BrowserState) {
                             }
                             .then(if (isTarget) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier)
                             .then(if (!selecting && card !is Card.Manual) Modifier.pointerInput(card.key) {
-                                detectDragGesturesAfterLongPress(
+                                detectDragGesturesAfterLongPressHeld(
                                     onDragStart = { off ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         dragKey = card.key; dragDelta = Offset.Zero
                                         dragPointer = (bounds[card.key]?.topLeft ?: Offset.Zero) + off
                                     },
@@ -453,7 +508,7 @@ private fun MemberGrid(
                             if (isDragged) { translationX = dragDelta.x; translationY = dragDelta.y; scaleX = 0.92f; scaleY = 0.92f; alpha = 0.9f }
                         }
                         .then(if (!selecting) Modifier.pointerInput(tab.id) {
-                            detectDragGesturesAfterLongPress(
+                            detectDragGesturesAfterLongPressHeld(
                                 onDragStart = { off ->
                                     dragId = tab.id; dragDelta = Offset.Zero
                                     dragPointer = (bounds[tab.id]?.topLeft ?: Offset.Zero) + off
