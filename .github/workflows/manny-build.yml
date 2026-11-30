@@ -34,6 +34,8 @@ jobs:
       # versionCode is stamped from the run number so every published build is strictly
       # newer than the last - the in-app updater compares versionCode, not versionName.
       - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PmannyVersionCode=${{ github.run_number }} --no-daemon --stacktrace
+      - name: Unit tests (media/HLS)
+        run: ./gradlew :app:testDebugUnitTest --tests "app.mannybrowser.HlsParserTest" --tests "app.mannybrowser.MediaSnifferTest" --no-daemon --stacktrace
       - name: Publish-script fixture tests
         run: bash .github/scripts/publish-release-test.sh
       - name: Remove runner signing-key copy
