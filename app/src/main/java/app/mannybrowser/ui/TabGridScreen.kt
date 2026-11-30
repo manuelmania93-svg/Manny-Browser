@@ -145,6 +145,8 @@ fun TabGridScreen(state: BrowserState) {
         }
     }
 
+    // pointerInput blocks outlive recompositions: they must call the newest dropDragged, not the first one they captured.
+    val dropDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropDragged() })
     val expanded = cards.firstOrNull { it.key == expandedKey }
     BackHandlerCompat(enabled = expanded != null || selecting) {
         when {
@@ -241,7 +243,7 @@ fun TabGridScreen(state: BrowserState) {
                                         change.consume()
                                         dragDelta += delta; dragPointer += delta
                                     },
-                                    onDragEnd = { dropDragged() },
+                                    onDragEnd = { dropDraggedNow() },
                                     onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
                                 )
                             } else Modifier)
