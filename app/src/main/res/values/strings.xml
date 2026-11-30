@@ -65,6 +65,10 @@
     <string name="select_tab">Select %1$s</string>
     <string name="tabs_selected">%1$d selected</string>
     <string name="ungrouped_tab_count">%1$d tabs</string>
+    <string name="updated_just_now">Just updated</string>
+    <string name="updated_minutes_ago">Updated %1$d min ago</string>
+    <string name="updated_hours_ago">Updated %1$d h ago</string>
+    <string name="updated_days_ago">Updated %1$d d ago</string>
     <string name="group_options">Group options</string>
     <string name="settings">Settings</string>
     <string name="settings_privacy">Privacy and security</string>

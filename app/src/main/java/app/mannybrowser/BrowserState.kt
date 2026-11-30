@@ -47,6 +47,8 @@ class Tab(val id: Long, val webView: WebView) {
     var pendingUrl: String? = null
     var preview by mutableStateOf<Bitmap?>(null)
     var favicon by mutableStateOf<Bitmap?>(null)
+    /** Last time this tab loaded content; shown as the group's "updated" line in the tab overview. */
+    var updatedAt by mutableStateOf(System.currentTimeMillis())
     /** Media found on the current page (network sniffer + page scan); cleared when a new page starts. */
     val foundMedia = mutableStateListOf<app.mannybrowser.media.FoundMedia>()
     /** Opened via window.open / target=_blank. Auto-closed when its load is ad-blocked or it stays
@@ -58,6 +60,8 @@ class Tab(val id: Long, val webView: WebView) {
 class TabGroup(val id: Long, name: String, colorIndex: Int, members: List<Long>) {
     var name by mutableStateOf(name)
     var colorIndex by mutableIntStateOf(colorIndex)
+    /** Last structural change (create/rename/recolor/member add or remove). */
+    var updatedAt by mutableStateOf(System.currentTimeMillis())
     val tabIds = mutableStateListOf<Long>().apply { addAll(members) }
 }
 
@@ -216,6 +220,7 @@ class BrowserState(private val context: Context) {
         tabGroups.forEach { g -> if (g.id != groupId) g.tabIds.removeAll(ids.toSet()) }
         tabGroups.removeAll { it.tabIds.isEmpty() }
         group.tabIds.addAll(ids)
+        group.updatedAt = System.currentTimeMillis()
         persistSession()
     }
 
@@ -224,19 +229,25 @@ class BrowserState(private val context: Context) {
 
     /** Takes a tab out of its manual group (or out of its same-site auto group) and keeps it as a loose tab. */
     fun removeFromGroup(tabId: Long) {
-        tabGroups.forEach { g -> g.tabIds.remove(tabId) }
+        tabGroups.forEach { g -> if (g.tabIds.remove(tabId)) g.updatedAt = System.currentTimeMillis() }
         tabGroups.removeAll { it.tabIds.isEmpty() }
         if (tabId !in autoGroupOptOut) autoGroupOptOut.add(tabId)
         persistSession()
     }
 
     fun renameGroup(groupId: Long, name: String) {
-        tabGroups.firstOrNull { it.id == groupId }?.let { it.name = name.trim().ifBlank { it.name } }
+        tabGroups.firstOrNull { it.id == groupId }?.let {
+            it.name = name.trim().ifBlank { it.name }
+            it.updatedAt = System.currentTimeMillis()
+        }
         persistSession()
     }
 
     fun recolorGroup(groupId: Long, colorIndex: Int) {
-        tabGroups.firstOrNull { it.id == groupId }?.colorIndex = colorIndex
+        tabGroups.firstOrNull { it.id == groupId }?.let {
+            it.colorIndex = colorIndex
+            it.updatedAt = System.currentTimeMillis()
+        }
         persistSession()
     }
 
@@ -516,12 +527,14 @@ class BrowserState(private val context: Context) {
                 pageUrlCache = visitedUrl
                 if (visitedUrl == "about:blank") return
                 tab.url = visitedUrl
+                tab.updatedAt = System.currentTimeMillis()
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
                 stores.addHistory(tab.title.ifBlank { visitedUrl }, visitedUrl)
                 history = stores.history()
                 persistSession()
             }
             override fun onPageFinished(view: WebView, finishedUrl: String?) {
+                tab.updatedAt = System.currentTimeMillis()
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
                 if (tab.isPopup) {
                     if (finishedUrl == null || finishedUrl == "about:blank") {

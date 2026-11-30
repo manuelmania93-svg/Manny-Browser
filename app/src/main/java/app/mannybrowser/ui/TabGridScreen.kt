@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,13 +135,14 @@ private suspend fun PointerInputScope.detectDragGesturesAfterLongPressHeld(
 
 @Composable
 fun TabGridScreen(state: BrowserState) {
-    var listMode by remember { mutableStateOf(false) }
+    var listMode by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { mutableStateOf(setOf<Long>()) }
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var headerMenu by remember { mutableStateOf(false) }
     var groupMenuFor by remember { mutableStateOf<Long?>(null) }
+    var autoMenuFor by remember { mutableStateOf<String?>(null) }
     var nameDialogFor by remember { mutableStateOf<Long?>(null) }
     var colorDialogFor by remember { mutableStateOf<Long?>(null) }
     var createDialogFor by remember { mutableStateOf<List<Long>?>(null) }
@@ -258,12 +260,58 @@ fun TabGridScreen(state: BrowserState) {
             } else if (listMode && !selecting) {
                 LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     items(cards, key = { it.key }) { card ->
-                        ListRow(state, card, onOpen = {
-                            when (card) {
-                                is Card.Single -> openTab(state, card.tab)
-                                else -> expandedKey = card.key
+                        when (card) {
+                            is Card.Single -> SingleListCard(state, card.tab,
+                                onOpen = { openTab(state, card.tab) })
+                            is Card.AutoGroup -> {
+                                val members = card.tabIds.mapNotNull { id -> state.tabs.firstOrNull { it.id == id } }
+                                GroupListCard(
+                                    members = members,
+                                    color = GroupColors[kotlin.math.abs(card.site.hashCode()) % GroupColors.size],
+                                    title = stringResource(R.string.tab_count, card.tabIds.size),
+                                    site = card.site,
+                                    updatedAt = members.maxOfOrNull { it.updatedAt } ?: 0L,
+                                    menuOpen = autoMenuFor == card.key,
+                                    onMenu = { open -> autoMenuFor = if (open) card.key else null },
+                                    onOpen = { expandedKey = card.key }
+                                ) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.new_tab_group)) },
+                                        onClick = { autoMenuFor = null; createDialogFor = card.tabIds })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.close_group)) },
+                                        onClick = {
+                                            autoMenuFor = null
+                                            card.tabIds.sortedDescending().forEach { id ->
+                                                val index = state.tabs.indexOfFirst { it.id == id }
+                                                if (index >= 0) state.closeTab(index)
+                                            }
+                                        })
+                                }
                             }
-                        })
+                            is Card.Manual -> {
+                                val members = card.group.tabIds.mapNotNull { id -> state.tabs.firstOrNull { it.id == id } }
+                                GroupListCard(
+                                    members = members,
+                                    color = GroupColors[card.group.colorIndex % GroupColors.size],
+                                    title = card.group.name,
+                                    site = null,
+                                    updatedAt = maxOf(card.group.updatedAt, members.maxOfOrNull { it.updatedAt } ?: 0L),
+                                    menuOpen = groupMenuFor == card.group.id,
+                                    onMenu = { open -> groupMenuFor = if (open) card.group.id else null },
+                                    onOpen = { expandedKey = card.key }
+                                ) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.select_tabs)) },
+                                        onClick = { groupMenuFor = null; selecting = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.edit_group_name)) },
+                                        onClick = { groupMenuFor = null; nameDialogFor = card.group.id })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.edit_group_color)) },
+                                        onClick = { groupMenuFor = null; colorDialogFor = card.group.id })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.close_group)) },
+                                        onClick = { groupMenuFor = null; state.closeGroup(card.group.id) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.delete_group)) },
+                                        onClick = { groupMenuFor = null; state.deleteGroup(card.group.id) })
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -738,55 +786,155 @@ private fun MiniPreview(tab: Tab, modifier: Modifier) {
 }
 
 @Composable
-private fun ListRow(state: BrowserState, card: Card, onOpen: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun updatedLabel(ts: Long): String {
+    if (ts <= 0L) return stringResource(R.string.updated_just_now)
+    val mins = (System.currentTimeMillis() - ts) / 60000
+    return when {
+        mins < 1 -> stringResource(R.string.updated_just_now)
+        mins < 60 -> stringResource(R.string.updated_minutes_ago, mins)
+        mins < 60 * 24 -> stringResource(R.string.updated_hours_ago, mins / 60)
+        else -> stringResource(R.string.updated_days_ago, mins / (60 * 24))
+    }
+}
+
+@Composable
+private fun MosaicCell(tab: Tab?, modifier: Modifier) {
+    Box(
+        modifier.fillMaxSize().clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center
     ) {
-        when (card) {
-            is Card.Single -> {
-                card.tab.favicon?.let { Image(it.asImageBitmap(), null, Modifier.size(22.dp)) }
-                    ?: Text(card.tab.title.take(1).uppercase(), Modifier.width(22.dp),
-                        color = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(card.tab.title.ifBlank { stringResource(R.string.new_tab) },
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                    card.tab.url?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall,
+        val icon = tab?.favicon
+        if (icon != null) {
+            Image(icon.asImageBitmap(), contentDescription = null,
+                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp))
+        } else if (tab != null) {
+            Text(tab.title.ifBlank { tab.url.orEmpty() }.ifBlank { "?" }.take(1).uppercase(),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/** Rounded 2x2 favicon mosaic: up to 3 favicons plus a "+N" overflow tile, like Chrome's tab collections. */
+@Composable
+private fun GroupMosaic(members: List<Tab>) {
+    Box(
+        Modifier.size(64.dp).clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant).padding(6.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                MosaicCell(members.getOrNull(0), Modifier.weight(1f))
+                MosaicCell(members.getOrNull(1), Modifier.weight(1f))
+            }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                MosaicCell(members.getOrNull(2), Modifier.weight(1f))
+                if (members.size > 3) {
+                    Box(
+                        Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+${members.size - 3}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    MosaicCell(members.getOrNull(3), Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** One group card in the collection list: mosaic, colored dot, title, updated line, overflow menu. */
+@Composable
+private fun GroupListCard(
+    members: List<Tab>, color: Color, title: String, site: String?, updatedAt: Long,
+    menuOpen: Boolean, onMenu: (Boolean) -> Unit, onOpen: () -> Unit,
+    menuItems: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GroupMosaic(members)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                    Text(title, Modifier.padding(start = 8.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (site != null) {
+                        // Keep the host as its own exact text node: the smoke test locates the card by it.
+                        Text(site, style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("  ·  ", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Text(updatedLabel(updatedAt), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                IconButton(onClick = {
-                    val index = state.tabs.indexOfFirst { it.id == card.tab.id }
-                    if (index >= 0) state.closeTab(index)
-                }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close_tab),
+            }
+            Box {
+                IconButton(onClick = { onMenu(true) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.group_options),
                         modifier = Modifier.size(20.dp))
                 }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenu(false) }) {
+                    menuItems()
+                }
             }
-            is Card.AutoGroup -> {
-                Text(card.site.take(1).uppercase(), Modifier.width(22.dp),
-                    color = MaterialTheme.colorScheme.primary)
-                Text(card.site, Modifier.weight(1f).padding(start = 8.dp),
+        }
+    }
+}
+
+/** One loose tab in the collection list: favicon, title, URL, close. */
+@Composable
+private fun SingleListCard(state: BrowserState, tab: Tab, onOpen: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                tab.favicon?.let { Image(it.asImageBitmap(), null, Modifier.size(24.dp)) }
+                    ?: Text(tab.title.ifBlank { tab.url.orEmpty() }.ifBlank { "?" }.take(1).uppercase(),
+                        color = MaterialTheme.colorScheme.primary)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(tab.title.ifBlank { stringResource(R.string.new_tab) },
                     style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.tab_count, card.tabIds.size),
-                    style = MaterialTheme.typography.labelMedium)
+                tab.url?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            is Card.Manual -> {
-                val color = GroupColors[card.group.colorIndex % GroupColors.size]
-                Box(Modifier.size(16.dp).clip(CircleShape).background(color))
-                Text(card.group.name, Modifier.weight(1f).padding(start = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.tab_count, card.group.tabIds.size),
-                    style = MaterialTheme.typography.labelMedium)
+            IconButton(onClick = {
+                val index = state.tabs.indexOfFirst { it.id == tab.id }
+                if (index >= 0) state.closeTab(index)
+            }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close_tab),
+                    modifier = Modifier.size(20.dp))
             }
         }
     }
