@@ -48,6 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -92,7 +98,7 @@ fun BrowserScreen(state: BrowserState) {
                         onValueChange = { urlText = it },
                         imeAction = ImeAction.Go,
                         onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).doubleTapOpens { state.overlay = Overlay.ADDRESS },
                         secure = tab?.url?.startsWith("https://"),
                         onSecureClick = { state.siteInfoOpen = true }
                     )
@@ -106,6 +112,15 @@ fun BrowserScreen(state: BrowserState) {
                             }) {
                                 Icon(Icons.Filled.Download, contentDescription = null)
                             }
+                        }
+                    }
+                    if (tab?.url != null) {
+                        val fav = state.isBookmarkedNow()
+                        IconButton(
+                            onClick = { state.toggleBookmark() },
+                            modifier = Modifier.semantics { contentDescription = if (fav) "Remove favorite" else "Add favorite" }
+                        ) {
+                            Icon(if (fav) Icons.Filled.Star else Icons.Filled.StarBorder, contentDescription = null)
                         }
                     }
                     IconButton(onClick = { state.shareCurrent() }) {
@@ -207,6 +222,7 @@ fun BrowserScreen(state: BrowserState) {
             Overlay.DOWNLOADS -> DownloadsScreen(state)
             Overlay.UPDATE -> UpdateOverlay(state)
             Overlay.SETTINGS -> SettingsScreen(state)
+            Overlay.ADDRESS -> AddressView(state)
             Overlay.NONE -> { }
         }
 
@@ -215,4 +231,16 @@ fun BrowserScreen(state: BrowserState) {
         if (state.mediaSheetOpen) MediaSheet(state)
     }
 }
+}
+
+/** Opens [onDouble] on two quick taps without consuming the events, so the text field still works. */
+private fun Modifier.doubleTapOpens(onDouble: () -> Unit): Modifier = this.pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val up1 = withTimeoutOrNull(250) { waitForUpOrCancellation(PointerEventPass.Initial) }
+        if (up1 != null) {
+            val down2 = withTimeoutOrNull(350) { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial) }
+            if (down2 != null) onDouble()
+        }
+    }
 }
