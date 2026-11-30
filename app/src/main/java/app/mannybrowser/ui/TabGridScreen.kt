@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.positionChange
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -105,33 +104,31 @@ private suspend fun PointerInputScope.detectDragGesturesAfterLongPressHeld(
     val cancelSlop = 48.dp.toPx() // forgiving: real fingers wobble while holding
     var moved = 0f
     var last = down.position
+    // awaitEachGesture's block already IS an AwaitPointerEventScope (restricted): call
+    // awaitPointerEvent() directly; nesting awaitPointerEventScope{} is not allowed here.
     val cancelledEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitPointerEventScope
-                if (!change.pressed) return@awaitPointerEventScope
-                moved += (change.position - last).getDistance()
-                last = change.position
-                if (moved > cancelSlop) return@awaitPointerEventScope // a real scroll: stop holding, the grid takes over
-                change.consume()
-            }
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull
+            if (!change.pressed) return@withTimeoutOrNull
+            moved += (change.position - last).getDistance()
+            last = change.position
+            if (moved > cancelSlop) return@withTimeoutOrNull // a real scroll: stop holding, the grid takes over
+            change.consume()
         }
     }
     if (cancelledEarly != null) return@awaitEachGesture
     onDragStart(down.position)
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null || !change.pressed) {
-                onDragEnd()
-                return@awaitPointerEventScope
-            }
-            val delta = change.positionChange()
-            change.consume()
-            onDrag(change, delta)
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == down.id }
+        if (change == null || !change.pressed) {
+            onDragEnd()
+            break
         }
+        val delta = change.position - change.previousPosition
+        change.consume()
+        onDrag(change, delta)
     }
 }
 
