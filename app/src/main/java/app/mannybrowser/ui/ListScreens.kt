@@ -154,7 +154,7 @@ fun DownloadsScreen(state: BrowserState) {
             val dt = (t - lastAt).coerceAtLeast(1)
             now.forEach { d ->
                 val prev = last[d.id]
-                speeds[d.id] = if (prev != null && d.status == DownloadManager.STATUS_RUNNING) ((d.sofar - prev) * 1000 / dt).coerceAtLeast(0) else 0
+                speeds[d.id] = if (prev != null && d.status == DownloadManager.STATUS_RUNNING) ((d.sofar - prev) * 1000 / dt).coerceAtLeast(0L) else 0L
             }
             last = now.associate { it.id to it.sofar }
             lastAt = t
