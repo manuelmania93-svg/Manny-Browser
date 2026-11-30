@@ -169,6 +169,16 @@ class BrowserState(private val context: Context) {
         return group
     }
 
+    fun addToGroup(groupId: Long, members: List<Long>) {
+        val group = tabGroups.firstOrNull { it.id == groupId } ?: return
+        val ids = members.distinct().filter { id -> tabs.any { it.id == id } && id !in group.tabIds }
+        if (ids.isEmpty()) return
+        tabGroups.forEach { g -> if (g.id != groupId) g.tabIds.removeAll(ids.toSet()) }
+        tabGroups.removeAll { it.tabIds.isEmpty() }
+        group.tabIds.addAll(ids)
+        persistSession()
+    }
+
     fun renameGroup(groupId: Long, name: String) {
         tabGroups.firstOrNull { it.id == groupId }?.let { it.name = name.trim().ifBlank { it.name } }
         persistSession()
