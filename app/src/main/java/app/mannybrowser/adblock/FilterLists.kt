@@ -32,7 +32,15 @@ class FilterLists(private val context: Context) {
             if (f.isFile && f.length() > 0) runCatching { f.readText() }.getOrNull() else null
         }
 
-    fun hasCache(): Boolean = cachedTexts().isNotEmpty()
+    /** Lists are read one file at a time while compiling, so all ~10 MB never sit in memory at once. */
+    fun cachedTextsLazy(): Iterable<String> = Iterable {
+        SOURCES.asSequence().mapNotNull { src ->
+            val f = File(dir, "${src.name}.txt")
+            if (f.isFile && f.length() > 0) runCatching { f.readText() }.getOrNull() else null
+        }.iterator()
+    }
+
+    fun hasCache(): Boolean = SOURCES.any { File(dir, "${it.name}.txt").let { f -> f.isFile && f.length() > 0 } }
 
     private val versionFile: File by lazy { File(dir, "lists-version") }
     private fun listsOutdated(): Boolean =
@@ -62,16 +70,15 @@ class FilterLists(private val context: Context) {
      */
     fun loadAndRefresh(scope: CoroutineScope, engine: AdBlocker, onReady: () -> Unit) {
         scope.launch(Dispatchers.IO) {
-            val cached = cachedTexts()
-            if (cached.isNotEmpty()) {
-                engine.load(cached)
+            if (hasCache()) {
+                engine.load(cachedTextsLazy())
                 launch(Dispatchers.Main) { onReady() }
             }
             // Instrumented UI tests that did not seed lists must not download and compile
             // ~5 MB of rules in the background (slows the emulator, flakes unrelated tests).
             if (!underInstrumentation() && (!hasCache() || isStale() || listsOutdated())) {
                 if (refreshNow()) {
-                    engine.load(cachedTexts())
+                    engine.load(cachedTextsLazy())
                     launch(Dispatchers.Main) { onReady() }
                 }
             }
@@ -102,7 +109,7 @@ class FilterLists(private val context: Context) {
     companion object {
         const val STALE_MS = 7L * 24 * 60 * 60 * 1000
         /** Bump when [SOURCES] changes so existing installs fetch the new lists right away. */
-        const val LISTS_VERSION = "2"
+        const val LISTS_VERSION = "3"
         // Free/open lists only. First two names are kept so older caches stay valid.
         val SOURCES = listOf(
             Source("easylist", "https://easylist.to/easylist/easylist.txt"),
@@ -112,6 +119,19 @@ class FilterLists(private val context: Context) {
             Source("ubo-badware", "https://ublockorigin.github.io/uAssets/filters/badware.txt"),
             Source("peter-lowe", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"),
             Source("easylist-germany", "https://easylist.to/easylistgermany/easylistgermany.txt"),
+            Source("ubo-annoyances", "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt"),
+            Source("ubo-quick-fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"),
+            Source("ubo-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"),
+            Source("ubo-resource-abuse", "https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt"),
+            Source("fanboy-annoyance", "https://secure.fanboy.co.nz/fanboy-annoyance.txt"),
+            Source("fanboy-mobile-notifications", "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt"),
+            Source("fanboy-cookie", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"),
+            Source("adguard-popups", "https://filters.adtidy.org/extension/ublock/filters/19.txt"),
+            Source("adguard-mobile", "https://filters.adtidy.org/extension/ublock/filters/11.txt"),
+            Source("easylist-adult-adservers", "https://raw.githubusercontent.com/easylist/easylist/master/easylist_adult/adult_adservers.txt"),
+            Source("easylist-adult-thirdparty", "https://raw.githubusercontent.com/easylist/easylist/master/easylist_adult/adult_thirdparty.txt"),
+            Source("easylist-adult-block", "https://raw.githubusercontent.com/easylist/easylist/master/easylist_adult/adult_specific_block.txt"),
+            Source("easylist-adult-hide", "https://raw.githubusercontent.com/easylist/easylist/master/easylist_adult/adult_specific_hide.txt"),
         )
     }
 }

@@ -54,6 +54,11 @@ class AdBlocker {
         val siteSelectors: Map<String, List<String>>,
         val selectorExceptions: Map<String, Set<String>>,
         val ruleCount: Int,
+        val importantIndex: Map<String, List<NetRule>> = emptyMap(),
+        val importantLoose: List<NetRule> = emptyList(),
+        /** Extended cosmetic rules (:has-text / :upward) run by the in-page JS runner. */
+        val extSite: Map<String, List<String>> = emptyMap(),
+        val extGeneric: List<String> = emptyList(),
     )
 
     @Volatile
@@ -64,7 +69,7 @@ class AdBlocker {
     var blockedCount: Int = 0
         private set
 
-    fun load(listTexts: List<String>) {
+    fun load(listTexts: Iterable<String>) {
         compiled = parse(listTexts)
     }
 
@@ -84,8 +89,16 @@ class AdBlocker {
         val reqHost = hostOf(url) ?: return false
         val pageHost = pageUrl?.let { hostOf(it) }
         if (pageHost != null && matches(c.documentExceptionHosts, pageHost)) return false
-        if (matches(c.exceptionHosts, reqHost)) return false
 
+        val hs0 = url.indexOf("://") + 3
+        val he0 = hostEndOf(url, hs0)
+        if (c.importantIndex.isNotEmpty() || c.importantLoose.isNotEmpty()) {
+            if (anyRuleMatches(c.importantIndex, c.importantLoose, url, hs0, he0, pageHost, reqHost, possibleTypes)) {
+                blockedCount++
+                return true
+            }
+        }
+        if (matches(c.exceptionHosts, reqHost)) return false
         var blocked = false
         if (matches(c.blockedHosts, reqHost)) {
             blocked = true
@@ -138,7 +151,9 @@ class AdBlocker {
     /** JS that injects the cosmetic CSS for [pageUrl] into the current document, or null when none apply. */
     fun cosmeticJs(pageUrl: String?): String? {
         val selectors = selectorsFor(pageUrl)
-        if (selectors.isEmpty()) return null
+        val ext = extendedFor(pageUrl)
+        val runner = RUNNER_JS.replace("__EXT__", jsQuote(ext.joinToString("\n")))
+        if (selectors.isEmpty()) return runner
         // Selectors travel as one newline-joined string and are validated in the page
         // (CSS.supports), so one unsupported selector cannot kill a whole rule.
         return "(function(){if(document.getElementById('manny-adblock'))return;" +
@@ -146,10 +161,45 @@ class AdBlocker {
             "for(var i=0;i<L.length;i++){try{if(CSS.supports('selector('+L[i]+')'))ok.push(L[i]);}catch(e){}}" +
             "var css='';for(var j=0;j<ok.length;j+=100){css+=ok.slice(j,j+100).join(',')+'{display:none !important;}\\n';}" +
             "if(!css)return;var s=document.createElement('style');s.id='manny-adblock';s.textContent=css;" +
-            "(document.head||document.documentElement).appendChild(s);})();"
+            "(document.head||document.documentElement).appendChild(s);})();" + runner
+    }
+
+    fun extendedFor(pageUrl: String?): List<String> {
+        val c = compiled ?: return emptyList()
+        val host = pageUrl?.let { hostOf(it) } ?: return emptyList()
+        if (matches(c.documentExceptionHosts, host)) return emptyList()
+        val out = LinkedHashSet<String>()
+        var h: String? = host
+        while (h != null) {
+            c.extSite[h]?.let { out.addAll(it) }
+            val dot = h.indexOf('.')
+            h = if (dot >= 0) h.substring(dot + 1) else null
+        }
+        out.addAll(c.extGeneric)
+        return out.take(300).toList()
     }
 
     companion object {
+        /** In-page runner: extended selectors, window.open gate, third-party fixed overlay remover. */
+        private val RUNNER_JS = (
+            "(function(){if(window.__mannyRun)return;window.__mannyRun=1;" +
+            "try{var wo=window.open;window.open=function(){var ua=navigator.userActivation;if(ua&&!ua.isActive)return null;return wo.apply(window,arguments);};}catch(e){}" +
+            "var X=__EXT__.split('\\n').filter(Boolean);" +
+            "function hide(e){if(e&&e.style)e.style.setProperty('display','none','important');}" +
+            "function runExt(){for(var i=0;i<X.length;i++){try{var s=X[i];var m=s.match(/^(.*?):has-text\\((.*?)\\)(?::upward\\((.*?)\\))?\\s*$/);var base,txt,up;" +
+            "if(m){base=m[1]||'*';txt=m[2];up=m[3];}else{var u=s.match(/^(.*?):upward\\((.*?)\\)\\s*$/);if(!u)continue;base=u[1];up=u[2];txt=null;}" +
+            "var re=null;if(txt!==null){var r=txt.match(/^\\/(.*)\\/([gimsu]*)$/);re=r?new RegExp(r[1],r[2]):null;}" +
+            "var els=document.querySelectorAll(base);for(var k=0;k<els.length&&k<400;k++){var e=els[k];" +
+            "if(txt!==null){var t=e.textContent||'';if(re?!re.test(t):t.indexOf(txt.replace(/^['\"]|['\"]$/g,''))<0)continue;}" +
+            "var t2=e;if(up){if(/^\\d+$/.test(up)){for(var n=0;n<+up&&t2;n++)t2=t2.parentElement;}else{t2=e.parentElement?e.parentElement.closest(up):null;}}" +
+            "hide(t2);}}catch(er){}}}" +
+            "function overlays(){try{var vw=innerWidth,vh=innerHeight;var fr=document.querySelectorAll('iframe');for(var i=0;i<fr.length;i++){var f=fr[i];var h='';try{h=new URL(f.src,location.href).hostname;}catch(e){}" +
+            "if(!h||h===location.hostname)continue;var n=f;while(n&&n!==document.body){var cs=getComputedStyle(n);if(cs.position==='fixed'){var r=n.getBoundingClientRect();if(r.width*r.height>0.2*vw*vh&&(+cs.zIndex>=100||cs.zIndex==='auto')){hide(n);}break;}n=n.parentElement;}}}catch(e){}}" +
+            "var pending=0;function go(){if(pending)return;pending=1;setTimeout(function(){pending=0;runExt();overlays();},400);}" +
+            "go();try{new MutationObserver(go).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}" +
+            "setTimeout(function(){},0);})();"
+        )
+
         const val TYPE_SCRIPT = 1
         const val TYPE_IMAGE = 2
         const val TYPE_STYLESHEET = 4
@@ -189,7 +239,7 @@ class AdBlocker {
 
         // Options that change what a rule does beyond block/allow: skip those rules.
         private val UNSUPPORTED_OPTIONS = setOf(
-            "important", "badfilter", "csp", "redirect", "redirect-rule", "removeparam", "queryprune",
+            "csp", "redirect", "redirect-rule", "removeparam", "queryprune",
             "replace", "header", "denyallow", "inline-script", "inline-font", "cname", "all",
             "elemhide", "ehide", "generichide", "ghide", "specifichide", "shide", "genericblock",
             "empty", "mp4", "rewrite", "permissions", "urltransform", "xhr-method",
@@ -239,7 +289,24 @@ class AdBlocker {
             return i
         }
 
-        fun parse(texts: List<String>): Compiled {
+        fun parse(texts: Iterable<String>): Compiled {
+            // $badfilter pre-pass: collect the rule texts that a later rule cancels.
+            val bad = HashSet<String>()
+            for (text in texts) {
+                if (!text.contains("badfilter")) continue
+                for (raw in text.lineSequence()) {
+                    if (!raw.contains("badfilter")) continue
+                    val l = raw.trim()
+                    val i = l.lastIndexOf('$')
+                    if (i < 0) continue
+                    val opts = l.substring(i + 1).split(',').filter { it.isNotEmpty() && it != "badfilter" }
+                    bad.add(l.substring(0, i) + (if (opts.isEmpty()) "" else "$" + opts.joinToString(",")))
+                }
+            }
+            val importantIdx = HashMap<String, MutableList<NetRule>>()
+            val importantLoose = ArrayList<NetRule>()
+            val extSite = HashMap<String, MutableList<String>>()
+            val extGeneric = ArrayList<String>()
             val blockedHosts = HashSet<String>()
             val blocked3p = HashSet<String>()
             val exceptionHosts = HashSet<String>()
@@ -258,6 +325,7 @@ class AdBlocker {
                 for (raw in text.lineSequence()) {
                     val line = raw.trim()
                     if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) continue
+                    if (bad.isNotEmpty() && (bad.contains(line) || line.contains("badfilter"))) continue
 
                     // Cosmetic exceptions first: "#@#" contains "##"-like text only partly.
                     val exIdx = line.indexOf("#@#")
@@ -278,7 +346,14 @@ class AdBlocker {
                     if (cosmIdx >= 0) {
                         val domains = line.substring(0, cosmIdx)
                         val selector = line.substring(cosmIdx + 2).trim()
-                        if (selector.isEmpty() || !cosmeticOk(selector)) continue
+                        if (selector.isEmpty()) continue
+                        if (isExtendedOk(selector)) {
+                            val inc = domains.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() && !it.startsWith("~") }
+                            if (inc.isNotEmpty()) { for (d in inc) site2(extSite, d).add(selector) }
+                            else if (domains.isEmpty() && extGeneric.size < 150) extGeneric.add(selector)
+                            continue
+                        }
+                        if (!cosmeticOk(selector)) continue
                         if (domains.isEmpty()) {
                             if (genericSeen.add(selector)) generic.add(GenericSelector(selector, null))
                             count++
@@ -326,6 +401,7 @@ class AdBlocker {
                     var include: Array<String>? = null
                     var exclude: Array<String>? = null
                     var skip = false
+                    var important = false
                     if (options.isNotEmpty()) {
                         for (opt in options.split(',')) {
                             val o = opt.trim()
@@ -334,6 +410,7 @@ class AdBlocker {
                                 o == "third-party" || o == "3p" -> thirdParty = 1
                                 o == "~third-party" || o == "~3p" || o == "first-party" || o == "1p" -> thirdParty = 2
                                 o == "match-case" -> {}
+                                o == "important" -> important = true
                                 o.startsWith("domain=") -> {
                                     val inc = ArrayList<String>()
                                     val exc = ArrayList<String>()
@@ -376,7 +453,7 @@ class AdBlocker {
                     }
 
                     val host = pureHost(rule)
-                    val plain = host != null && types == 0 && include == null && exclude == null
+                    val plain = host != null && types == 0 && include == null && exclude == null && !important
                     if (plain && thirdParty == 0) {
                         if (exception) exceptionHosts.add(host!!) else blockedHosts.add(host!!)
                         count++
@@ -390,6 +467,11 @@ class AdBlocker {
 
                     val net = compileRule(rule, thirdParty, types, include, exclude) ?: continue
                     val token = bestToken(net)
+                    if (important && !exception) {
+                        if (token == null) importantLoose.add(net) else importantIdx.getOrPut(token) { ArrayList(2) }.add(net)
+                        count++
+                        continue
+                    }
                     val index = if (exception) excIdx else blockIdx
                     val loose = if (exception) excLoose else blockLoose
                     if (token == null) loose.add(net) else index.getOrPut(token) { ArrayList(2) }.add(net)
@@ -400,7 +482,20 @@ class AdBlocker {
                 blockedHosts, blocked3p, exceptionHosts, documentExceptions,
                 blockIdx, blockLoose, excIdx, excLoose,
                 generic, site, selectorExceptions, count,
+                importantIdx, importantLoose, extSite, extGeneric,
             )
+        }
+
+        private fun site2(m: HashMap<String, MutableList<String>>, d: String): MutableList<String> =
+            m.getOrPut(d) { ArrayList() }
+
+        /** :has-text(...) / :upward(...) selectors that the in-page runner can evaluate. */
+        private fun isExtendedOk(sel: String): Boolean {
+            if (sel.length > 300) return false
+            if (!sel.contains(":has-text(") && !sel.contains(":upward(")) return false
+            for (bad in listOf(":-abp-", ":xpath", ":matches-", ":remove(", ":style(", "+js(", ":min-text", ":watch-attr",
+                ":others", ":nth-ancestor", ":contains(", ":if(", ":if-not(", "{", "}", "<", "\\0")) if (sel.contains(bad)) return false
+            return !GENERIC_UNSAFE.containsMatchIn(sel)
         }
 
         private fun looksLikeOptions(s: String): Boolean {
