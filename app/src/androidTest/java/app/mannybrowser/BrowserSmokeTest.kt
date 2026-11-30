@@ -282,7 +282,7 @@ class BrowserSmokeTest {
             assertTrue("Star did not toggle", device.wait(Until.hasObject(By.desc("Remove favorite")), 5000))
             clickDesc("Remove favorite")
             val field = device.findObject(By.clazz("android.widget.EditText"))
-            field.click(); Thread.sleep(80); field.click()
+            val c = field.visibleCenter; device.click(c.x, c.y); device.click(c.x, c.y)
             assertTrue("Address view did not open on double tap", device.wait(Until.hasObject(By.desc("Address view")), 5000))
             shot("70-address-view")
             device.pressBack()
