@@ -20,18 +20,41 @@ run_instrumentation() { # run_instrumentation <language> <out-file> [class-filte
   adb shell pm clear app.mannybrowser
   adb shell am force-stop app.mannybrowser
   if [ -n "$filter" ]; then
-    adb shell am instrument -w -e class "$filter" app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out"
+    adb shell am instrument -w -e class "$filter" app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out" || true
   else
-    adb shell am instrument -w app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out"
+    adb shell am instrument -w app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out" || true
   fi
   adb pull /sdcard/Android/data/app.mannybrowser/files/manny-evidence/. evidence/ || true
+}
+
+# A completed instrumentation run always ends with a result marker. When adb or
+# the emulator dies mid-run (exit 255, connection reset), the output has dots
+# but no marker - that is an infrastructure crash, not a test failure.
+run_completed() { grep -qE 'OK \(|FAILURES|INSTRUMENTATION_FAILED|Process crashed' "$1"; }
+
+# run_until_complete <language> <out-file> [class-filter]
+# Re-runs the whole invocation fresh (pm clear inside run_instrumentation) up to
+# two times when instrumentation died without a result. Real test failures are
+# returned to the caller for the per-method retry logic below.
+run_until_complete() {
+  local language="$1" out="$2" filter="${3:-}" crash=0
+  while true; do
+    run_instrumentation "$language" "$out" "$filter"
+    if run_completed "$out"; then return 0; fi
+    crash=$((crash + 1))
+    if [ "$crash" -gt 2 ]; then
+      echo "instrumentation died without a result 3 times, giving up" | tee -a "$out"
+      return 1
+    fi
+    echo "instrumentation died without a result (adb/emulator crash), fresh restart $crash/2" | tee -a "$out"
+  done
 }
 
 result_ok() { grep -q 'OK (' "$1" && ! grep -q 'FAILURES\|INSTRUMENTATION_FAILED\|Process crashed' "$1"; }
 
 status=0
 for language in en de; do
-  run_instrumentation "$language" "evidence/instrumentation-$language.txt"
+  run_until_complete "$language" "evidence/instrumentation-$language.txt" || status=1
   if ! result_ok "evidence/instrumentation-$language.txt"; then
     # Emulator input races flake individual methods at DIFFERENT steps run to
     # run (TabGroupsTest failed at a different assertion on the retry than on
@@ -44,7 +67,7 @@ for language in en de; do
       echo "retry attempt $attempt for failed methods: $retry" | tee -a "evidence/instrumentation-$language.txt"
       if [ -z "$retry" ]; then status=1; break; fi
       previous="evidence/instrumentation-$language-retry$attempt.txt"
-      run_instrumentation "$language" "$previous" "$retry"
+      run_until_complete "$language" "$previous" "$retry" || status=1
       if result_ok "$previous"; then break; fi
       if [ "$attempt" = 2 ]; then status=1; fi
     done
