@@ -209,7 +209,7 @@ class TabScreenTest {
         val a = boundsFromSnapshot("text", "Manny fixture")!!
         val b = boundsFromSnapshot("text", "Second fixture")!!
         shot("drag-before")
-        device.executeShellCommand("input draganddrop ${a.centerX()} ${a.centerY() + 200} ${b.centerX()} ${b.centerY() + 200} 1800").let { }
+        holdAndDrag(a.centerX(), a.centerY() + 200, b.centerX(), b.centerY() + 200)
         device.waitForIdle(); Thread.sleep(1200)
         shot("drag-after")
         assertTrue("Group name dialog after dropping tab onto tab", visible(str(R.string.save)))
@@ -218,4 +218,17 @@ class TabScreenTest {
         assertTrue("Group card with name", visible("Dragged"))
     }
 
+
+    /** Real-finger drag: touch down, hold past the long-press timeout, move in steps, release. */
+    private fun holdAndDrag(x1: Int, y1: Int, x2: Int, y2: Int) {
+        fun sh(c: String) { device.executeShellCommand(c).let { } }
+        sh("input touchscreen motionevent DOWN $x1 $y1")
+        Thread.sleep(900)
+        for (i in 1..12) {
+            sh("input touchscreen motionevent MOVE ${x1 + (x2 - x1) * i / 12} ${y1 + (y2 - y1) * i / 12}")
+            Thread.sleep(60)
+        }
+        Thread.sleep(300)
+        sh("input touchscreen motionevent UP $x2 $y2")
+    }
 }
