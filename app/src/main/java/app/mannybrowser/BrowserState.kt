@@ -126,8 +126,39 @@ class BrowserState(private val context: Context) {
         }
     }
 
+    val hlsJobs = mutableStateListOf<app.mannybrowser.media.HlsJob>()
+    private val hlsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var hlsNextId = 1L
+
+    private fun downloadStream(m: app.mannybrowser.media.FoundMedia) {
+        val tab = currentTab
+        val name = app.mannybrowser.media.MediaSniffer.friendlyName(m.name, tab?.title)
+        val job = app.mannybrowser.media.HlsJob(hlsNextId++, name)
+        hlsJobs.add(0, job)
+        val ua = tab?.webView?.settings?.userAgentString ?: ""
+        val referer = m.referer
+        hlsScope.launch {
+            try {
+                val dl = app.mannybrowser.media.HlsDownloader(context, ua, referer) { u -> CookieManager.getInstance().getCookie(u) }
+                val res = dl.run(m.url, name, job)
+                job.progress = 1f
+                job.status = "Saved to Downloads: " + res.fileName
+                job.finished = true
+                // Hide the playlists this stream was built from (variants, audio) from the page list.
+                mediaHandler.post {
+                    tab?.foundMedia?.removeAll { it.url in res.usedUrls }
+                }
+            } catch (e: Exception) {
+                job.failed = true
+                job.finished = true
+                job.status = if (job.cancelled) "Cancelled" else "Failed: " + (e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
     fun downloadMedia(m: app.mannybrowser.media.FoundMedia) {
         if (!m.downloadable) return
+        if (m.kind == app.mannybrowser.media.MediaKind.STREAM) { downloadStream(m); return }
         try {
             val req = DownloadManager.Request(Uri.parse(m.url))
             CookieManager.getInstance().getCookie(m.url)?.let { req.addRequestHeader("Cookie", it) }

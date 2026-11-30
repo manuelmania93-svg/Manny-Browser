@@ -31,9 +31,10 @@ class MediaSnifferTest {
         assertEquals("watch.mp3", MediaSniffer.fileName("https://a.com/watch", MediaKind.AUDIO))
     }
 
-    @Test fun streamsAreListedButNotDownloadable() {
+    @Test fun hlsStreamsAreDownloadableDashIsNot() {
         val m = MediaSniffer.fromRequest("https://a.com/i.m3u8", null, "https://a.com/")!!
-        assertFalse(m.downloadable)
+        assertTrue(m.downloadable)
+        assertFalse(MediaSniffer.fromRequest("https://a.com/i.mpd", null, "https://a.com/")!!.downloadable)
         assertEquals(MediaKind.STREAM, m.kind)
         val v = MediaSniffer.fromRequest("https://a.com/v.mp4", null, "https://a.com/")!!
         assertTrue(v.downloadable)

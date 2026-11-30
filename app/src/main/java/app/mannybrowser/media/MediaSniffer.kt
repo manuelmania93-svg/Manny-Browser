@@ -92,7 +92,8 @@ object MediaSniffer {
 
     private fun build(url: String, kind: MediaKind, referer: String?): FoundMedia {
         if (kind == MediaKind.STREAM) {
-            return FoundMedia(url, kind, fileName(url, kind), referer, false, "Stream playlist. Saving streams comes in a later step.")
+            return if (extensionOf(url) == "mpd") FoundMedia(url, kind, fileName(url, kind).removeSuffix(".mpd") + ".mpd", referer, false, "DASH stream (.mpd) is not supported yet.")
+            else FoundMedia(url, kind, fileName(url, kind), referer, true, "Stream (HLS): saved as one MP4 with the best quality.")
         }
         return FoundMedia(url, kind, fileName(url, kind), referer)
     }

@@ -164,12 +164,22 @@ fun DownloadsScreen(state: BrowserState) {
         }
     }
     ListShell(stringResource(R.string.downloads), state) {
-        if (downloads.isEmpty()) {
+        if (downloads.isEmpty() && state.hlsJobs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.no_downloads))
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
+                items(state.hlsJobs.toList(), key = { "hls" + it.id }) { j ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(j.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (!j.finished) IconButton(onClick = { j.cancelled = true }) { Icon(Icons.Filled.Close, contentDescription = "Cancel download") }
+                        }
+                        if (!j.finished) androidx.compose.material3.LinearProgressIndicator(progress = { j.progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        Text(j.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
                 items(downloads, key = { it.id }) { d ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
