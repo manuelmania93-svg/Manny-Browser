@@ -122,7 +122,6 @@ class FilterLists(private val context: Context) {
             Source("ubo-annoyances", "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt"),
             Source("ubo-quick-fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"),
             Source("ubo-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"),
-            Source("ubo-resource-abuse", "https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt"),
             Source("fanboy-annoyance", "https://secure.fanboy.co.nz/fanboy-annoyance.txt"),
             Source("fanboy-mobile-notifications", "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt"),
             Source("fanboy-cookie", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"),
