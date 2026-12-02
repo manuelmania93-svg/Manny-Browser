@@ -30,6 +30,8 @@ class HlsJob(val id: Long, val title: String) {
     var status by mutableStateOf("Starting")
     var finished by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    var host: String = ""
+    var startedAt: Long = System.currentTimeMillis()
     @Volatile var cancelled = false
 }
 
@@ -45,7 +47,7 @@ class HlsDownloader(
     private val referer: String?,
     private val cookieFor: (String) -> String?,
 ) {
-    class Result(val usedUrls: List<String>, val fileName: String)
+    class Result(val usedUrls: List<String>, val fileName: String, val savedUri: String? = null, val size: Long = 0L, val mime: String = "video/mp4")
 
     private fun open(url: String): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -155,15 +157,22 @@ class HlsDownloader(
             val merged = File(tmp, "out.mp4")
             val ok = try { mux(videoFile, if (audioUrl != null) audioFile else null, merged); merged.length() > 0 } catch (_: Exception) { false }
             val finalName: String
+            val savedUri: String?
+            val savedSize: Long
+            val savedMime: String
             if (ok) {
                 finalName = displayName.removeSuffix(".m3u8").removeSuffix(".mp4") + ".mp4"
-                save(merged, finalName, "video/mp4")
+                savedUri = save(merged, finalName, "video/mp4")
+                savedSize = merged.length()
+                savedMime = "video/mp4"
             } else {
                 finalName = displayName.removeSuffix(".m3u8").removeSuffix(".mp4") + ".ts"
-                save(videoFile, finalName, "video/mp2t")
+                savedUri = save(videoFile, finalName, "video/mp2t")
+                savedSize = videoFile.length()
+                savedMime = "video/mp2t"
                 if (audioUrl != null) save(audioFile, finalName.removeSuffix(".ts") + " (audio).ts", "video/mp2t")
             }
-            return Result(used, finalName)
+            return Result(used, finalName, savedUri, savedSize, savedMime)
         } finally { tmp.deleteRecursively() }
     }
 
@@ -216,7 +225,7 @@ class HlsDownloader(
     }
 
     /** Write [src] to the public Downloads folder under [name]. */
-    private fun save(src: File, name: String, mime: String) {
+    private fun save(src: File, name: String, mime: String): String {
         val safe = name.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_")
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
@@ -231,9 +240,12 @@ class HlsDownloader(
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             context.contentResolver.update(uri, values, null, null)
+            return uri.toString()
         } else {
             val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-            src.copyTo(File(dir, safe), overwrite = true)
+            val dest = File(dir, safe)
+            src.copyTo(dest, overwrite = true)
+            return dest.absolutePath
         }
     }
 }

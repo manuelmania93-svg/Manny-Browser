@@ -89,4 +89,22 @@
     <string name="last_visit_today">Heute zuletzt besucht um %1$s</string>
     <string name="ungroup_tab">Lösen</string>
     <string name="drop_to_ungroup">Hier ablegen, um aus der Gruppe zu entfernen</string>
+    <string name="dl_storage">%1$s von %2$s werden verwendet</string>
+    <string name="dl_all">Alle</string>
+    <string name="dl_videos">Videos</string>
+    <string name="dl_audio">Audio</string>
+    <string name="dl_images">Bilder</string>
+    <string name="dl_docs">Dokumente</string>
+    <string name="dl_running">Laufend</string>
+    <string name="dl_just_now">Gerade eben</string>
+    <string name="dl_open">Öffnen</string>
+    <string name="dl_share">Teilen</string>
+    <string name="dl_delete">Löschen</string>
+    <string name="dl_delete_q">Diese Datei vom Handy löschen?</string>
+    <string name="dl_cancel">Abbrechen</string>
+    <string name="dl_clear_failed">Fehlgeschlagene entfernen</string>
+    <string name="dl_folder">Ordner:</string>
+    <string name="dl_search">Suchen</string>
+    <string name="dl_settings">Download-Einstellungen</string>
+    <string name="dl_close">Schließen</string>
 </resources>

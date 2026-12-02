@@ -147,6 +147,7 @@ class BrowserState(private val context: Context) {
         val tab = currentTab
         val name = app.mannybrowser.media.MediaSniffer.friendlyName(m.name, tab?.title)
         val job = app.mannybrowser.media.HlsJob(hlsNextId++, name)
+        job.host = try { java.net.URI(m.url).host ?: "" } catch (_: Exception) { "" }
         hlsJobs.add(0, job)
         val ua = tab?.webView?.settings?.userAgentString ?: ""
         val referer = m.referer
@@ -157,6 +158,7 @@ class BrowserState(private val context: Context) {
                 job.progress = 1f
                 job.status = "Saved to Downloads: " + res.fileName
                 job.finished = true
+                res.savedUri?.let { stores.addStreamDone(app.mannybrowser.data.DoneStream(res.fileName, it, res.size, System.currentTimeMillis(), res.mime, job.host)) }
                 // Hide the playlists this stream was built from (variants, audio) from the page list.
                 mediaHandler.post {
                     tab?.foundMedia?.removeAll { it.url in res.usedUrls }

@@ -9,6 +9,8 @@ data class Shortcut(val name: String, val url: String)
 data class Bookmark(val title: String, val url: String)
 data class HistoryEntry(val title: String, val url: String, val time: Long)
 
+data class DoneStream(val name: String, val uri: String, val size: Long, val time: Long, val mime: String, val host: String)
+
 class Stores(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("manny", Context.MODE_PRIVATE)
 
@@ -18,6 +20,32 @@ class Stores(context: Context) {
 
     private fun putArr(key: String, a: JSONArray) {
         prefs.edit().putString(key, a.toString()).apply()
+    }
+
+    /** Finished stream downloads (they are not in Android's DownloadManager list). Display data only. */
+    fun streamDone(): List<DoneStream> {
+        val a = arr("stream_done")
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            DoneStream(o.optString("name"), o.optString("uri"), o.optLong("size"), o.optLong("time"), o.optString("mime", "video/mp4"), o.optString("host"))
+        }
+    }
+
+    fun addStreamDone(d: DoneStream) {
+        val list = (listOf(d) + streamDone().filter { it.uri != d.uri }).take(200)
+        val a = JSONArray()
+        list.forEach { x ->
+            a.put(org.json.JSONObject().put("name", x.name).put("uri", x.uri).put("size", x.size).put("time", x.time).put("mime", x.mime).put("host", x.host))
+        }
+        putArr("stream_done", a)
+    }
+
+    fun removeStreamDone(uri: String) {
+        val a = JSONArray()
+        streamDone().filter { it.uri != uri }.forEach { x ->
+            a.put(org.json.JSONObject().put("name", x.name).put("uri", x.uri).put("size", x.size).put("time", x.time).put("mime", x.mime).put("host", x.host))
+        }
+        putArr("stream_done", a)
     }
 
     var adBlockEnabled: Boolean
