@@ -57,6 +57,7 @@
     <string name="new_tab_group">Neue Tabgruppe</string>
     <string name="close_group">Gruppe schließen</string>
     <string name="delete_group">Gruppe löschen</string>
+    <string name="rename_group">Umbenennen</string>
     <string name="edit_group_name">Gruppenname bearbeiten</string>
     <string name="edit_group_color">Gruppenfarbe bearbeiten</string>
     <string name="group_name_hint">Gruppenname</string>

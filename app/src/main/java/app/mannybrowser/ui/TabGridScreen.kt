@@ -146,6 +146,7 @@ fun TabGridScreen(state: BrowserState) {
     var nameDialogFor by remember { mutableStateOf<Long?>(null) }
     var colorDialogFor by remember { mutableStateOf<Long?>(null) }
     var createDialogFor by remember { mutableStateOf<List<Long>?>(null) }
+    var createInitial by remember { mutableStateOf("") }
     val bounds = remember { mutableStateMapOf<String, Rect>() }
     val haptics = LocalHapticFeedback.current
     var dragKey by remember { mutableStateOf<String?>(null) }
@@ -274,10 +275,13 @@ fun TabGridScreen(state: BrowserState) {
                                     updatedAt = members.maxOfOrNull { it.updatedAt } ?: 0L,
                                     menuOpen = autoMenuFor == card.key,
                                     onMenu = { open -> autoMenuFor = if (open) card.key else null },
-                                    onOpen = { expandedKey = card.key }
+                                    onOpen = { expandedKey = card.key },
+                                    onTitleClick = { createInitial = card.site; createDialogFor = card.tabIds }
                                 ) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.rename_group)) },
+                                        onClick = { autoMenuFor = null; createInitial = card.site; createDialogFor = card.tabIds })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.new_tab_group)) },
-                                        onClick = { autoMenuFor = null; createDialogFor = card.tabIds })
+                                        onClick = { autoMenuFor = null; createInitial = ""; createDialogFor = card.tabIds })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.close_group)) },
                                         onClick = {
                                             autoMenuFor = null
@@ -299,7 +303,8 @@ fun TabGridScreen(state: BrowserState) {
                                     updatedAt = maxOf(card.group.updatedAt, members.maxOfOrNull { it.updatedAt } ?: 0L),
                                     menuOpen = groupMenuFor == card.group.id,
                                     onMenu = { open -> groupMenuFor = if (open) card.group.id else null },
-                                    onOpen = { expandedKey = card.key }
+                                    onOpen = { expandedKey = card.key },
+                                    onTitleClick = { nameDialogFor = card.group.id }
                                 ) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.select_tabs)) },
                                         onClick = { groupMenuFor = null; selecting = true })
@@ -366,7 +371,8 @@ fun TabGridScreen(state: BrowserState) {
                                         selected.value - card.tabIds.toSet()
                                     else selected.value + card.tabIds.toSet()
                                 },
-                                onOpen = { expandedKey = card.key })
+                                onOpen = { expandedKey = card.key },
+                                onRename = { createInitial = card.site; createDialogFor = card.tabIds })
                             is Card.Manual -> ManualGroupCard(state, card, selecting,
                                 checked = card.group.tabIds.all { it in selected.value },
                                 menuOpen = groupMenuFor == card.group.id,
@@ -403,9 +409,10 @@ fun TabGridScreen(state: BrowserState) {
         else colorDialogFor = null
     }
     createDialogFor?.let { members ->
-        GroupNameDialog("", onDismiss = { createDialogFor = null },
+        GroupNameDialog(createInitial, onDismiss = { createDialogFor = null; createInitial = "" },
             onSave = { name ->
                 state.createGroup(name, members.size % GroupColors.size, members)
+                createInitial = ""
                 createDialogFor = null; selecting = false; selected.value = emptySet()
             })
     }
@@ -665,7 +672,7 @@ private fun PreviewBox(tab: Tab, height: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun AutoGroupCard(
     state: BrowserState, card: Card.AutoGroup, selecting: Boolean, checked: Boolean,
-    onToggleSelect: () -> Unit, onOpen: () -> Unit
+    onToggleSelect: () -> Unit, onOpen: () -> Unit, onRename: () -> Unit = {}
 ) {
     val tab = card.tabIds.mapNotNull { id -> state.tabs.firstOrNull { it.id == id } }.firstOrNull()
     Column(
@@ -686,7 +693,7 @@ private fun AutoGroupCard(
                 SelectBadge(checked, card.site)
             } else {
                 Text(stringResource(R.string.tab_count, card.tabIds.size),
-                    Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    Modifier.clickable(onClick = onRename).padding(horizontal = 8.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -726,7 +733,7 @@ private fun ManualGroupCard(
         ) {
             Box(Modifier.size(16.dp).clip(CircleShape).background(color))
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                Text(group.name, style = MaterialTheme.typography.labelLarge,
+                Text(group.name, Modifier.then(if (selecting) Modifier else Modifier.clickable(onClick = onEditName)), style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.tab_count, members.size),
                     style = MaterialTheme.typography.labelSmall)
@@ -853,6 +860,7 @@ private fun GroupMosaic(members: List<Tab>) {
 private fun GroupListCard(
     members: List<Tab>, color: Color, title: String, site: String?, count: Int?, updatedAt: Long,
     menuOpen: Boolean, onMenu: (Boolean) -> Unit, onOpen: () -> Unit,
+    onTitleClick: (() -> Unit)? = null,
     menuItems: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
@@ -869,7 +877,8 @@ private fun GroupListCard(
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-                    Text(title, Modifier.padding(start = 8.dp),
+                    Text(title,
+                        Modifier.padding(start = 8.dp).then(if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
