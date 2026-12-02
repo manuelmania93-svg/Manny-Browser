@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1008,4 +1009,4 @@ private fun GroupColorDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) 
  * enlarges them to 48 dp and would swallow taps meant for the line under the title).
  */
 private fun Modifier.tapNoTarget(onTap: () -> Unit): Modifier =
-    this.pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = { onTap() }) }
+    this.pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
