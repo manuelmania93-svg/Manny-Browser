@@ -23,12 +23,26 @@ object PopupPolicy {
      * A new window is only allowed when a real tap just happened AND that tap landed on a visible link with
      * a target address. A script-opened window on a tap elsewhere (click hijack) is not a link tap.
      */
-    fun allowNewWindow(isUserGesture: Boolean, touchedRecently: Boolean, onLink: Boolean, linkUrl: String?): Boolean {
+    fun allowNewWindow(
+        isUserGesture: Boolean, touchedRecently: Boolean, onLink: Boolean, linkUrl: String?, pageUrl: String? = null
+    ): Boolean {
         if (!isUserGesture || !touchedRecently || !onLink) return false
         val url = linkUrl?.trim().orEmpty()
         if (url.isEmpty()) return false
+        // A link that does not describe where the window goes (href="#", javascript:, the page itself) is a hijack hook.
+        val lower = url.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        if (pageUrl != null && stripFragment(url) == stripFragment(pageUrl)) return false
         if (isClickTrackerUrl(url)) return false
         val host = AdBlocker.hostOf(url)
         return !isRedirectHost(host)
+    }
+
+    private fun stripFragment(u: String): String = u.substringBefore('#').trimEnd('/')
+
+    /** True when a popup's first real page is on a different site than the link the user actually tapped. */
+    fun landsOffTappedLink(expectedDomain: String?, landingHost: String?): Boolean {
+        if (expectedDomain == null || landingHost == null) return false
+        return AdBlocker.registrableDomain(landingHost.lowercase()) != expectedDomain
     }
 }

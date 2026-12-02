@@ -23,4 +23,17 @@ class PopupPolicyTest {
         assertTrue(PopupPolicy.isRedirectHost("a.zunvest.fun"))
         assertFalse(PopupPolicy.isRedirectHost("example.org"))
     }
+
+    @Test fun hijackHooksAreBlocked() {
+        assertFalse(PopupPolicy.allowNewWindow(true, true, true, "#", "https://a.example/p"))
+        assertFalse(PopupPolicy.allowNewWindow(true, true, true, "javascript:void(0)", "https://a.example/p"))
+        assertFalse(PopupPolicy.allowNewWindow(true, true, true, "https://a.example/p#x", "https://a.example/p"))
+        assertTrue(PopupPolicy.allowNewWindow(true, true, true, "https://b.example/x", "https://a.example/p"))
+    }
+
+    @Test fun landingMustMatchTappedLink() {
+        assertFalse(PopupPolicy.landsOffTappedLink("b.example", "www.b.example"))
+        assertTrue(PopupPolicy.landsOffTappedLink("b.example", "ads.other.example"))
+        assertFalse(PopupPolicy.landsOffTappedLink(null, "x.example"))
+    }
 }

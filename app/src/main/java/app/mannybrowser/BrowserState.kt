@@ -56,6 +56,8 @@ class Tab(val id: Long, val webView: WebView) {
     var isPopup: Boolean = false
     /** One-shot: a held redirect target the user chose to allow; skips the redirect checks once. */
     var allowOnceUrl: String? = null
+    /** Site of the link the user actually tapped to open this window; the first page must land there. */
+    @Volatile var expectedDomain: String? = null
 }
 
 /** A cross-site redirect held back until the user chooses Allow once or Keep blocked. */
@@ -529,6 +531,16 @@ class BrowserState(private val context: Context) {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 // Runs on a WebView IO thread: never touch view.url here, use the cached page URL.
                 val pageUrl = if (request.isForMainFrame) request.url.toString() else pageUrlCache
+                val expected = tab.expectedDomain
+                if (expected != null && request.isForMainFrame &&
+                    (request.url.scheme == "http" || request.url.scheme == "https")
+                ) {
+                    tab.expectedDomain = null
+                    if (app.mannybrowser.adblock.PopupPolicy.landsOffTappedLink(expected, request.url.host)) {
+                        mediaHandler.post { closePopupTab(tab) }
+                        return EMPTY_RESPONSE
+                    }
+                }
                 if (request.isForMainFrame && adBlockEnabled && !isBlockerPaused(pageUrlCache) &&
                     (app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host) ||
                         (tab.isPopup && app.mannybrowser.adblock.PopupPolicy.isClickTrackerUrl(request.url.toString())))
@@ -640,13 +652,16 @@ class BrowserState(private val context: Context) {
                     val onLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                         hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     val touchedRecently = System.currentTimeMillis() - lastTouch < 2000
-                    if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra)) {
+                    if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra, view.url)) {
                         onPopupBlocked()
                         return false
                     }
                 }
                 val child = newTab()
                 child.isPopup = true
+                if (popupBlockEnabled && !isBlockerPaused(view.url)) {
+                    child.expectedDomain = AdBlocker.registrableDomain(AdBlocker.hostOf(view.hitTestResult.extra))
+                }
                 val transport = resultMsg.obj as WebView.WebViewTransport
                 transport.webView = child.webView
                 resultMsg.sendToTarget()
