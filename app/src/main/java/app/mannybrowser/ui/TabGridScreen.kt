@@ -693,7 +693,7 @@ private fun AutoGroupCard(
                 SelectBadge(checked, card.site)
             } else {
                 Text(stringResource(R.string.tab_count, card.tabIds.size),
-                    Modifier.clickable(onClick = onRename).padding(horizontal = 8.dp, vertical = 10.dp),
+                    Modifier.tapNoTarget(onRename).padding(horizontal = 8.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -733,7 +733,7 @@ private fun ManualGroupCard(
         ) {
             Box(Modifier.size(16.dp).clip(CircleShape).background(color))
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                Text(group.name, Modifier.then(if (selecting) Modifier else Modifier.clickable(onClick = onEditName)), style = MaterialTheme.typography.labelLarge,
+                Text(group.name, Modifier.then(if (selecting) Modifier else Modifier.tapNoTarget(onEditName)), style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.tab_count, members.size),
                     style = MaterialTheme.typography.labelSmall)
@@ -878,7 +878,7 @@ private fun GroupListCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(color))
                     Text(title,
-                        Modifier.padding(start = 8.dp).then(if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier),
+                        Modifier.padding(start = 8.dp).then(if (onTitleClick != null) Modifier.tapNoTarget(onTitleClick) else Modifier),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1001,3 +1001,11 @@ private fun GroupColorDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) 
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
+
+
+/**
+ * Tap handler for a title that must not grow its touch/accessibility bounds (Modifier.clickable
+ * enlarges them to 48 dp and would swallow taps meant for the line under the title).
+ */
+private fun Modifier.tapNoTarget(onTap: () -> Unit): Modifier =
+    this.pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = { onTap() }) }
