@@ -99,7 +99,7 @@ class FilterLists(private val context: Context) {
             if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode}")
             val tmp = File(dest.parentFile, "${dest.name}.tmp")
             conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            if (tmp.length() < 10_000) throw java.io.IOException("list too small: ${tmp.length()}")
+            if (tmp.length() < 2_000) throw java.io.IOException("list too small: ${tmp.length()}")
             tmp.renameTo(dest)
         } finally {
             conn.disconnect()
