@@ -54,7 +54,12 @@ class Tab(val id: Long, val webView: WebView) {
     /** Opened via window.open / target=_blank. Auto-closed when its load is ad-blocked or it stays
      *  about:blank; cleared once real content finishes loading so legit popups become normal tabs. */
     var isPopup: Boolean = false
+    /** One-shot: a held redirect target the user chose to allow; skips the redirect checks once. */
+    var allowOnceUrl: String? = null
 }
+
+/** A cross-site redirect held back until the user chooses Allow once or Keep blocked. */
+class PendingRedirect(val tabId: Long, val url: String, val host: String)
 
 /** Manually created, named and colored tab group. Lives as long as its tabs (in-memory, like tabs). */
 class TabGroup(val id: Long, name: String, colorIndex: Int, members: List<Long>) {
@@ -118,6 +123,16 @@ class BrowserState(private val context: Context) {
         val idx = tabs.indexOfFirst { it.id == tab.id }
         if (idx >= 0) { onPopupBlocked(); closeTab(idx) }
     }
+
+    var pendingRedirect by mutableStateOf<PendingRedirect?>(null)
+
+    fun allowPendingRedirect() {
+        val p = pendingRedirect ?: return
+        pendingRedirect = null
+        tabs.firstOrNull { it.id == p.tabId }?.let { it.allowOnceUrl = p.url; it.webView.loadUrl(p.url) }
+    }
+
+    fun keepRedirectBlocked() { pendingRedirect = null }
 
     private fun onPopupBlocked() {
         val now = System.currentTimeMillis()
@@ -544,6 +559,7 @@ class BrowserState(private val context: Context) {
                 if (!request.isForMainFrame) return false
                 val target = request.url.toString()
                 val scheme = request.url.scheme?.lowercase() ?: ""
+                if (tab.allowOnceUrl != null && tab.allowOnceUrl == target) { tab.allowOnceUrl = null; return false }
                 val touchedRecently = System.currentTimeMillis() - lastTouch < 1500
                 // App-launch schemes (intent://, market://, custom) fired without a tap are ad redirects.
                 if (scheme != "http" && scheme != "https" && scheme != "about" && scheme != "data" &&
@@ -564,7 +580,11 @@ class BrowserState(private val context: Context) {
                     if (from != null && (tab.isPopup || !request.isRedirect) && !request.hasGesture() && !touchedRecently &&
                         AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "")
                     ) {
-                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else onPopupBlocked()
+                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else {
+                            // Not a known ad host: hold it and let the user decide (Allow once / Keep blocked).
+                            val h = AdBlocker.hostOf(target) ?: target
+                            mediaHandler.post { pendingRedirect = PendingRedirect(tab.id, target, h) }
+                        }
                         return true
                     }
                 }

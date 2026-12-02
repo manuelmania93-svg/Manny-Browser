@@ -23,6 +23,10 @@
     <string name="ad_blocker_pause_site">Blocker auf dieser Seite pausieren</string>
     <string name="ad_blocker_resume_site">Blocker auf dieser Seite fortsetzen</string>
     <string name="popup_blocked">Popup blockiert</string>
+    <string name="redirect_blocked">Weiterleitung blockiert: %1$s</string>
+    <string name="redirect_preview">Vorschau</string>
+    <string name="redirect_keep_blocked">Blockiert lassen</string>
+    <string name="redirect_allow_once">Einmal erlauben</string>
     <string name="dark_mode">Dunkelmodus</string>
     <string name="find_in_page">Auf Seite suchen</string>
     <string name="share">Teilen</string>
