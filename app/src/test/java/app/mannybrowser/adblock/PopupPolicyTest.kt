@@ -36,4 +36,10 @@ class PopupPolicyTest {
         assertTrue(PopupPolicy.landsOffTappedLink("b.example", "ads.other.example"))
         assertFalse(PopupPolicy.landsOffTappedLink(null, "x.example"))
     }
+
+    @Test fun policeFineScamHostsAreBlocked() {
+        assertTrue(PopupPolicy.isRedirectHost("ftfpolizei59133.online"))
+        assertTrue(PopupPolicy.isRedirectHost("www.ftfpolizei1.online"))
+        assertFalse(PopupPolicy.isRedirectHost("polizei.gv.at"))
+    }
 }

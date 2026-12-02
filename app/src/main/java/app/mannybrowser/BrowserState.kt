@@ -518,6 +518,7 @@ class BrowserState(private val context: Context) {
         }
         val tab = Tab(nextId++, wv)
         var lastTouch = 0L
+        var pageStartedAt = 0L
         var dialogCount = 0
         wv.setOnTouchListener { _, _ -> lastTouch = System.currentTimeMillis(); false }
         wv.settings.javaScriptEnabled = true
@@ -603,6 +604,7 @@ class BrowserState(private val context: Context) {
                 return false
             }
             override fun onPageStarted(view: WebView, startedUrl: String?, favicon: Bitmap?) {
+                pageStartedAt = System.currentTimeMillis()
                 dialogCount = 0
                 tab.foundMedia.clear()
             }
@@ -668,12 +670,28 @@ class BrowserState(private val context: Context) {
                 return true
             }
             // Pages that spam alert()/confirm() loops: after two per page load, silently cancel the rest.
+            /** Script dialogs only for the foreground tab, after a real tap on this page; everything else is scam/ad spam. */
+            private fun dialogAllowed(view: WebView): Boolean {
+                if (!popupBlockEnabled || isBlockerPaused(view.url)) return true
+                val foreground = currentTab?.id == tab.id
+                val tapped = lastTouch >= pageStartedAt && lastTouch > 0L
+                if (!foreground || tab.isPopup || !tapped) return false
+                return ++dialogCount <= 2
+            }
             override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
-                if (popupBlockEnabled && !isBlockerPaused(view.url) && ++dialogCount > 2) { result.cancel(); onPopupBlocked(); return true }
+                if (!dialogAllowed(view)) { result.cancel(); onPopupBlocked(); return true }
                 return false
             }
             override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
-                if (popupBlockEnabled && !isBlockerPaused(view.url) && ++dialogCount > 2) { result.cancel(); onPopupBlocked(); return true }
+                if (!dialogAllowed(view)) { result.cancel(); onPopupBlocked(); return true }
+                return false
+            }
+            override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
+                if (!dialogAllowed(view)) { result.cancel(); onPopupBlocked(); return true }
+                return false
+            }
+            override fun onJsBeforeUnload(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+                if (popupBlockEnabled && !isBlockerPaused(view.url)) { result.confirm(); return true }
                 return false
             }
             override fun onCloseWindow(window: WebView) {

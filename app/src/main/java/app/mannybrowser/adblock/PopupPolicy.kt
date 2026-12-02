@@ -5,8 +5,13 @@ object PopupPolicy {
     /** Redirect/click-tracker hosts that only exist to bounce a visitor to an ad landing page. */
     private val redirectHosts = setOf("zunvest.fun")
 
-    fun isRedirectHost(host: String?): Boolean =
-        host != null && AdBlocker.matches(redirectHosts, host.lowercase())
+    fun isRedirectHost(host: String?): Boolean {
+        if (host == null) return false
+        val h = host.lowercase()
+        // Fake police-fine scam family (numbered hosts like ftfpolizei59133.online).
+        if (h.split('.').any { it.startsWith("ftfpolizei") }) return true
+        return AdBlocker.matches(redirectHosts, h)
+    }
 
     /** Click-tracker style entry path (/click?key=...) used by redirect chains. */
     fun isClickTrackerUrl(url: String): Boolean {
