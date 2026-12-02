@@ -47,10 +47,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -1009,4 +1009,16 @@ private fun GroupColorDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) 
  * enlarges them to 48 dp and would swallow taps meant for the line under the title).
  */
 private fun Modifier.tapNoTarget(onTap: () -> Unit): Modifier =
-    this.pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+    this.pointerInput(Unit) {
+        // Compose widens pointer hit areas to 48 dp; only act (and consume) for touches inside the real bounds
+        // so taps meant for the line under the title still reach the card.
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true)
+            val inside = down.position.x >= 0f && down.position.y >= 0f &&
+                down.position.x <= size.width && down.position.y <= size.height
+            if (inside) {
+                val up = waitForUpOrCancellation()
+                if (up != null) { up.consume(); onTap() }
+            }
+        }
+    }
