@@ -1,0 +1,26 @@
+package app.mannybrowser.adblock
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PopupPolicyTest {
+    @Test fun linkTapOpensWindow() =
+        assertTrue(PopupPolicy.allowNewWindow(true, true, true, "https://example.org/page"))
+
+    @Test fun scriptWindowOnNonLinkTapIsBlocked() =
+        assertFalse(PopupPolicy.allowNewWindow(true, true, false, null))
+
+    @Test fun noGestureOrNoRecentTouchIsBlocked() {
+        assertFalse(PopupPolicy.allowNewWindow(false, true, true, "https://example.org/"))
+        assertFalse(PopupPolicy.allowNewWindow(true, false, true, "https://example.org/"))
+    }
+
+    @Test fun redirectHostsAndClickTrackersAreBlocked() {
+        assertFalse(PopupPolicy.allowNewWindow(true, true, true, "https://zunvest.fun/click?key=abc"))
+        assertFalse(PopupPolicy.allowNewWindow(true, true, true, "https://sub.zunvest.fun/x"))
+        assertFalse(PopupPolicy.allowNewWindow(true, true, true, "https://other.example/click?key=1"))
+        assertTrue(PopupPolicy.isRedirectHost("a.zunvest.fun"))
+        assertFalse(PopupPolicy.isRedirectHost("example.org"))
+    }
+}

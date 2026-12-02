@@ -514,6 +514,14 @@ class BrowserState(private val context: Context) {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 // Runs on a WebView IO thread: never touch view.url here, use the cached page URL.
                 val pageUrl = if (request.isForMainFrame) request.url.toString() else pageUrlCache
+                if (request.isForMainFrame && adBlockEnabled && !isBlockerPaused(pageUrlCache) &&
+                    (app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host) ||
+                        (tab.isPopup && app.mannybrowser.adblock.PopupPolicy.isClickTrackerUrl(request.url.toString())))
+                ) {
+                    blockedInSession = adBlocker.blockedCount
+                    mediaHandler.post { if (tab.isPopup || tab.url == null) closePopupTab(tab) else onPopupBlocked() }
+                    return EMPTY_RESPONSE
+                }
                 if (adBlockEnabled && !isBlockerPaused(pageUrl) &&
                     adBlocker.shouldBlock(
                         pageUrl, request.url.toString(),
@@ -546,13 +554,14 @@ class BrowserState(private val context: Context) {
                 }
                 if (scheme == "http" || scheme == "https") {
                     // Click-under / ad-host landing pages.
-                    if (adBlockEnabled && adBlocker.shouldBlockNavigation(target)) {
+                    if (adBlockEnabled && (adBlocker.shouldBlockNavigation(target) ||
+                            app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host))) {
                         if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else onPopupBlocked()
                         return true
                     }
                     // Script-driven cross-site jump with no tap anywhere near it: auto-redirect ad.
                     val from = pageUrlCache
-                    if (from != null && !request.isRedirect && !request.hasGesture() && !touchedRecently &&
+                    if (from != null && (tab.isPopup || !request.isRedirect) && !request.hasGesture() && !touchedRecently &&
                         AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "")
                     ) {
                         if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else onPopupBlocked()
@@ -606,9 +615,15 @@ class BrowserState(private val context: Context) {
             ): Boolean {
                 // Popup rule: windows without a user gesture are ads - swallow them.
                 // Real taps (links, buttons) open in a normal Manny tab.
-                if (popupBlockEnabled && !isBlockerPaused(view.url) && !isUserGesture) {
-                    onPopupBlocked()
-                    return false
+                if (popupBlockEnabled && !isBlockerPaused(view.url)) {
+                    val hit = view.hitTestResult
+                    val onLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                    val touchedRecently = System.currentTimeMillis() - lastTouch < 2000
+                    if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra)) {
+                        onPopupBlocked()
+                        return false
+                    }
                 }
                 val child = newTab()
                 child.isPopup = true
