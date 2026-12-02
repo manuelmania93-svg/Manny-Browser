@@ -99,6 +99,7 @@ class BrowserState(private val context: Context) {
     fun toggleAdBlock() {
         adBlockEnabled = !adBlockEnabled
         stores.adBlockEnabled = adBlockEnabled
+        clearEarlyCache()
         currentTab?.let { if (it.url != null) it.webView.reload() }
     }
 
@@ -108,6 +109,7 @@ class BrowserState(private val context: Context) {
         val paused = AdBlocker.matches(blockerPausedSites, host)
         stores.setBlockerPaused(host, !paused)
         blockerPausedSites = stores.blockerPausedSites()
+        clearEarlyCache()
         t.webView.reload()
     }
 
@@ -186,6 +188,43 @@ class BrowserState(private val context: Context) {
             Toast.makeText(context, "Downloading " + fileName, Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
             Toast.makeText(context, "Download could not be started", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // --- Early blocking: cosmetic CSS at document start + stricter popup script (see EarlyScript) ---
+    private val earlyCssCache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 24
+    }
+
+    private fun clearEarlyCache() { synchronized(earlyCssCache) { earlyCssCache.clear() } }
+
+    inner class EarlyBridge {
+        @android.webkit.JavascriptInterface
+        fun css(host: String?): String {
+            if (host.isNullOrBlank() || !adBlockEnabled || !adBlocker.isReady()) return ""
+            val url = "https://$host/"
+            if (isBlockerPaused(url)) return ""
+            synchronized(earlyCssCache) { earlyCssCache[host]?.let { return it } }
+            val out = adBlocker.selectorsFor(url).joinToString("\n")
+            synchronized(earlyCssCache) { earlyCssCache[host] = out }
+            return out
+        }
+
+        @android.webkit.JavascriptInterface
+        fun popups(host: String?): String =
+            if (popupBlockEnabled && !host.isNullOrBlank() && !isBlockerPaused("https://$host/")) "1" else "0"
+
+        @android.webkit.JavascriptInterface
+        fun blocked() { mediaHandler.post { onPopupBlocked() } }
+    }
+
+    private fun setupEarlyBlocking(wv: WebView) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+            wv.addJavascriptInterface(EarlyBridge(), app.mannybrowser.adblock.EarlyScript.BRIDGE)
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(wv, app.mannybrowser.adblock.EarlyScript.JS, setOf("*"))
+        } catch (_: Throwable) {
+            // Older WebView: the page-finished injection below still runs.
         }
     }
 
@@ -305,6 +344,7 @@ class BrowserState(private val context: Context) {
         if (adBlockInitStarted) return
         adBlockInitStarted = true
         filterLists.loadAndRefresh(updateScope, adBlocker) {
+            clearEarlyCache()
             adBlockReady = adBlocker.isReady()
         }
     }
@@ -464,6 +504,7 @@ class BrowserState(private val context: Context) {
         var dialogCount = 0
         wv.setOnTouchListener { _, _ -> lastTouch = System.currentTimeMillis(); false }
         wv.settings.javaScriptEnabled = true
+        setupEarlyBlocking(wv)
         wv.settings.domStorageEnabled = true
         wv.settings.allowFileAccess = false
         wv.settings.allowContentAccess = false

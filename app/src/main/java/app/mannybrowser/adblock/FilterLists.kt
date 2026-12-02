@@ -109,7 +109,7 @@ class FilterLists(private val context: Context) {
     companion object {
         const val STALE_MS = 7L * 24 * 60 * 60 * 1000
         /** Bump when [SOURCES] changes so existing installs fetch the new lists right away. */
-        const val LISTS_VERSION = "3"
+        const val LISTS_VERSION = "4"
         // Free/open lists only. First two names are kept so older caches stay valid.
         val SOURCES = listOf(
             Source("easylist", "https://easylist.to/easylist/easylist.txt"),
@@ -127,6 +127,8 @@ class FilterLists(private val context: Context) {
             Source("fanboy-cookie", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"),
             Source("adguard-popups", "https://filters.adtidy.org/extension/ublock/filters/19.txt"),
             Source("adguard-mobile", "https://filters.adtidy.org/extension/ublock/filters/11.txt"),
+            Source("ubo-resource-abuse", "https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt"),
+            Source("adguard-base", "https://filters.adtidy.org/extension/ublock/filters/2.txt"),
             Source("easylist-adult-adservers", "https://raw.githubusercontent.com/easylist/easylist/master/easylist_adult/adult_adservers.txt"),
             Source("easylist-adult-thirdparty", "https://raw.githubusercontent.com/easylist/easylist/master/easylist_adult/adult_thirdparty.txt"),
             Source("easylist-adult-block", "https://raw.githubusercontent.com/easylist/easylist/master/easylist_adult/adult_specific_block.txt"),
