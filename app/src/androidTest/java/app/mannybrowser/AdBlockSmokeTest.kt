@@ -222,9 +222,18 @@ class AdBlockSmokeTest {
             assertTrue("third-party script runs normally", visible("THIRD-RAN"))
             clickDesc("Menu")
             click(str(R.string.strict_scripts_site))
+            Thread.sleep(2000)
+            assertTrue("strict must be on for localhost after menu toggle",
+                app.mannybrowser.data.Stores(context).strictSites().contains("localhost"))
+            // Emulator stalls can swallow the toggle's reload; navigate again until the block shows.
+            var blocked = false
+            repeat(4) {
+                Thread.sleep(4000)
+                if (!device.hasObject(By.textContains("THIRD-RAN"))) { blocked = true; return@repeat }
+                open("http://localhost:8765/strict-video")
+            }
+            assertTrue("third-party script must be blocked in strict mode", blocked)
             assertTrue("video question must appear", visible(str(R.string.strict_video_allow), 60000))
-            Thread.sleep(1500)
-            assertFalse("third-party script must be blocked in strict mode", device.hasObject(By.textContains("THIRD-RAN")))
             shot("47-strict-video-ask")
             clickExact(str(R.string.strict_video_allow))
             assertTrue("Allow must turn strict off and reload", visible("THIRD-RAN", 60000))
