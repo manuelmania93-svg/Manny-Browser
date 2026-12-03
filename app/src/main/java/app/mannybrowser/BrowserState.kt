@@ -58,7 +58,14 @@ class Tab(val id: Long, val webView: WebView) {
     var allowOnceUrl: String? = null
     /** Site of the link the user actually tapped to open this window; the first page must land there. */
     @Volatile var expectedDomain: String? = null
+    /** Window opened by a tapped script (no link): its first request is held until the user answers the popup prompt. */
+    @Volatile var heldPopup: Boolean = false
+    @Volatile var heldUrl: String? = null
+    var openerTabId: Long = -1L
 }
+
+/** A script-opened window waiting for Yes / No. */
+class PendingPopup(val tabId: Long, val url: String, val host: String, val fromHost: String)
 
 /** A cross-site redirect held back until the user chooses Allow once or Keep blocked. */
 class PendingRedirect(val tabId: Long, val url: String, val host: String)
@@ -135,6 +142,48 @@ class BrowserState(private val context: Context) {
     }
 
     fun keepRedirectBlocked() { pendingRedirect = null }
+
+    var pendingPopup by mutableStateOf<PendingPopup?>(null)
+    private var popupAsks = 0
+    private var popupAskResetAt = 0L
+
+    private fun closeTabById(id: Long) {
+        val idx = tabs.indexOfFirst { it.id == id }
+        if (idx >= 0) closeTab(idx)
+    }
+
+    fun denyPendingPopup() {
+        val p = pendingPopup ?: return
+        pendingPopup = null
+        closeTabById(p.tabId)
+    }
+
+    fun allowPendingPopup(background: Boolean, closeOpener: Boolean) {
+        val p = pendingPopup ?: return
+        pendingPopup = null
+        val child = tabs.firstOrNull { it.id == p.tabId } ?: return
+        child.heldPopup = false
+        child.heldUrl = null
+        child.allowOnceUrl = p.url
+        child.webView.loadUrl(p.url)
+        val opener = tabs.indexOfFirst { it.id == child.openerTabId }
+        if (!background) {
+            activateTab(tabs.indexOfFirst { it.id == child.id })
+        }
+        if (closeOpener && opener >= 0) {
+            val oid = child.openerTabId
+            closeTabById(oid)
+        }
+    }
+
+    /** Rate limit for popup questions: one open at a time, at most 3 per 30 seconds. */
+    private fun mayAskPopup(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - popupAskResetAt > 30_000) { popupAskResetAt = now; popupAsks = 0 }
+        if (pendingPopup != null || popupAsks >= 3) return false
+        popupAsks++
+        return true
+    }
 
     private fun onPopupBlocked() {
         val now = System.currentTimeMillis()
@@ -533,6 +582,26 @@ class BrowserState(private val context: Context) {
                 // Runs on a WebView IO thread: never touch view.url here, use the cached page URL.
                 val pageUrl = if (request.isForMainFrame) request.url.toString() else pageUrlCache
                 val expected = tab.expectedDomain
+                if (tab.heldPopup && request.isForMainFrame) {
+                    val u = request.url.toString()
+                    val sch = request.url.scheme?.lowercase() ?: ""
+                    if (sch == "http" || sch == "https") {
+                        val isAd = adBlocker.shouldBlockNavigation(u) ||
+                            app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host) ||
+                            app.mannybrowser.adblock.PopupPolicy.isClickTrackerUrl(u)
+                        if (isAd) {
+                            mediaHandler.post { closePopupTab(tab) }
+                        } else {
+                            tab.heldUrl = u
+                            val h = request.url.host ?: u
+                            val from = AdBlocker.hostOf(tabs.firstOrNull { it.id == tab.openerTabId }?.url) ?: ""
+                            mediaHandler.post {
+                                if (pendingPopup == null) pendingPopup = PendingPopup(tab.id, u, h, from) else closeTabById(tab.id)
+                            }
+                        }
+                        return EMPTY_RESPONSE
+                    }
+                }
                 if (expected != null && request.isForMainFrame &&
                     (request.url.scheme == "http" || request.url.scheme == "https")
                 ) {
@@ -622,7 +691,7 @@ class BrowserState(private val context: Context) {
             override fun onPageFinished(view: WebView, finishedUrl: String?) {
                 tab.updatedAt = System.currentTimeMillis()
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
-                if (tab.isPopup) {
+                if (tab.isPopup && !tab.heldPopup) {
                     if (finishedUrl == null || finishedUrl == "about:blank") {
                         view.postDelayed({
                             if (tabs.any { it.id == tab.id } && tab.isPopup &&
@@ -649,18 +718,31 @@ class BrowserState(private val context: Context) {
             ): Boolean {
                 // Popup rule: windows without a user gesture are ads - swallow them.
                 // Real taps (links, buttons) open in a normal Manny tab.
+                var askUser = false
                 if (popupBlockEnabled && !isBlockerPaused(view.url)) {
                     val hit = view.hitTestResult
                     val onLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                         hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     val touchedRecently = System.currentTimeMillis() - lastTouch < 2000
                     if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra, view.url)) {
-                        onPopupBlocked()
-                        return false
+                        // A tap with a script-opened window: ask the user instead of silently dropping it.
+                        if (isUserGesture && touchedRecently && currentTab?.id == tab.id && !tab.isPopup && mayAskPopup()) {
+                            askUser = true
+                        } else {
+                            onPopupBlocked()
+                            return false
+                        }
                     }
                 }
+                val openerIdx = tabs.indexOfFirst { it.id == tab.id }
                 val child = newTab()
                 child.isPopup = true
+                if (askUser) {
+                    child.heldPopup = true
+                    child.openerTabId = tab.id
+                    // Stay on the page the user is on; the new window waits for the answer.
+                    if (openerIdx >= 0) currentTabIndex = tabs.indexOfFirst { it.id == tab.id }
+                }
                 if (popupBlockEnabled && !isBlockerPaused(view.url)) {
                     child.expectedDomain = AdBlocker.registrableDomain(AdBlocker.hostOf(view.hitTestResult.extra))
                 }

@@ -230,6 +230,7 @@ fun BrowserScreen(state: BrowserState) {
         if (state.siteInfoOpen) SiteInfoSheet(state)
         if (state.mediaSheetOpen) MediaSheet(state)
         if (state.overlay == Overlay.NONE) RedirectBar(state, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
+        if (state.overlay == Overlay.NONE) PopupAskBar(state, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
     }
 }
 }

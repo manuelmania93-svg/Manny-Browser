@@ -112,4 +112,9 @@
     <string name="dl_search">Suchen</string>
     <string name="dl_settings">Download-Einstellungen</string>
     <string name="dl_close">Schließen</string>
+    <string name="popup_ask">%1$s möchte ein neues Fenster öffnen: %2$s. Öffnen?</string>
+    <string name="popup_ask_background">Im Hintergrund-Tab öffnen</string>
+    <string name="popup_ask_close_opener">Diesen Tab danach schließen</string>
+    <string name="popup_ask_no">Nein</string>
+    <string name="popup_ask_yes">Ja</string>
 </resources>
