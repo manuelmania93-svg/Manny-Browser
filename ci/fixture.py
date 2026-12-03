@@ -47,6 +47,7 @@ class Handler(BaseHTTPRequestHandler):
             payload=b"document.getElementById('m').textContent+=' THIRD-RAN';"
             self.send_response(200)
             self.send_header('Content-Type','application/javascript')
+            self.send_header('Cache-Control','no-store')
         elif self.path == '/same.js':
             payload=b"document.getElementById('m').textContent+=' SAME-RAN';"
             self.send_response(200)
@@ -55,10 +56,12 @@ class Handler(BaseHTTPRequestHandler):
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny strict fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Strict fixture</h1><div id="m">PENDING</div><script src="/same.js"></script><script src="http://127.0.0.1:8765/third.js"></script></body></html>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Cache-Control','no-store')
         elif self.path == '/strict-video':
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny strict video fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Strict video fixture</h1><div id="m">PENDING</div><video controls width="300" height="120" src="/movie.mp4"></video><script src="http://127.0.0.1:8765/third.js"></script></body></html>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Cache-Control','no-store')
         elif self.path == '/voice-ad':
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny voice ad fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Voice ad fixture</h1><p>KEEP-ME-VISIBLE</p><script>setTimeout(function(){var d=document.createElement('div');d.style.cssText='position:fixed;right:10px;bottom:120px;width:260px;height:90px;background:#fff;border:2px solid #444;z-index:99999';d.innerHTML='<b>You have (2) Voice Messages</b>';document.body.appendChild(d);},600);</script></body></html>'''
             self.send_response(200)
