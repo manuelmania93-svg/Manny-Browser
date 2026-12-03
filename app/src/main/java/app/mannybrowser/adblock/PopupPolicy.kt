@@ -36,7 +36,7 @@ object PopupPolicy {
 
     /**
      * A response is a file download when it says attachment or carries a known archive/binary MIME.
-     * Deliberately conservative: pages (text/html) and playable media (video/*, audio/*, pdf) stay pages.
+     * Deliberately conservative: pages (text/html) and playable media (video, audio, pdf) stay pages.
      */
     fun isDownloadResponse(contentDisposition: String?, contentType: String?): Boolean {
         val cd = contentDisposition?.lowercase() ?: ""
