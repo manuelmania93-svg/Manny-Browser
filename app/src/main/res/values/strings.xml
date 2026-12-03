@@ -117,4 +117,5 @@
     <string name="popup_ask_close_opener">Close this tab after opening</string>
     <string name="popup_ask_no">No</string>
     <string name="popup_ask_yes">Yes</string>
+    <string name="strict_scripts_site">Strict: block third-party scripts on this site</string>
 </resources>

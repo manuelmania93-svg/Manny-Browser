@@ -43,6 +43,12 @@ object PopupPolicy {
         return !isRedirectHost(host)
     }
 
+    /** A request for a script file by its path (.js / .mjs), ignoring the query. */
+    fun isScriptFile(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return path.endsWith(".js") || path.endsWith(".mjs")
+    }
+
     private fun stripFragment(u: String): String = u.substringBefore('#').trimEnd('/')
 
     /** True when a popup's first real page is on a different site than the link the user actually tapped. */

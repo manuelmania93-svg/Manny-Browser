@@ -110,6 +110,22 @@ class BrowserState(private val context: Context) {
         return AdBlocker.matches(blockerPausedSites, host)
     }
 
+    var strictSites by mutableStateOf(stores.strictSites())
+
+    fun isStrict(url: String?): Boolean {
+        val host = AdBlocker.hostOf(url) ?: return false
+        return AdBlocker.matches(strictSites, host)
+    }
+
+    /** Strict mode for the current site: every third-party script file is blocked until switched off. */
+    fun toggleStrictSite() {
+        val t = currentTab ?: return
+        val host = AdBlocker.hostOf(t.url) ?: return
+        stores.setStrict(host, !AdBlocker.matches(strictSites, host))
+        strictSites = stores.strictSites()
+        t.webView.reload()
+    }
+
     fun toggleAdBlock() {
         adBlockEnabled = !adBlockEnabled
         stores.adBlockEnabled = adBlockEnabled
@@ -617,6 +633,12 @@ class BrowserState(private val context: Context) {
                 ) {
                     blockedInSession = adBlocker.blockedCount
                     mediaHandler.post { if (tab.isPopup || tab.url == null) closePopupTab(tab) else onPopupBlocked() }
+                    return EMPTY_RESPONSE
+                }
+                if (adBlockEnabled && !request.isForMainFrame && !isBlockerPaused(pageUrl) && isStrict(pageUrl) &&
+                    app.mannybrowser.adblock.PopupPolicy.isScriptFile(request.url.toString()) &&
+                    AdBlocker.isThirdParty(AdBlocker.hostOf(pageUrl), request.url.host ?: "")
+                ) {
                     return EMPTY_RESPONSE
                 }
                 if (adBlockEnabled && !isBlockerPaused(pageUrl) &&

@@ -70,6 +70,20 @@ class Stores(context: Context) {
         putArr("blocker_paused", a)
     }
 
+    /** Hosts where strict mode is on: third-party script files are blocked on these sites. */
+    fun strictSites(): Set<String> {
+        val a = arr("strict_sites")
+        return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet()
+    }
+
+    fun setStrict(host: String, on: Boolean) {
+        val sites = strictSites().toMutableSet()
+        if (on) sites.add(host) else sites.remove(host)
+        val a = JSONArray()
+        sites.forEach { a.put(it) }
+        putArr("strict_sites", a)
+    }
+
     var darkModeOverride: Boolean?
         get() = if (prefs.contains("dark")) prefs.getBoolean("dark", false) else null
         set(v) {

@@ -114,6 +114,9 @@ fun MenuSheet(state: BrowserState) {
                     stringResource(if (pausedHere) R.string.ad_blocker_resume_site else R.string.ad_blocker_pause_site),
                     close { state.toggleSitePause() }
                 )
+                MenuRow(Icons.Filled.Security, stringResource(R.string.strict_scripts_site), close { state.toggleStrictSite() }) {
+                    Checkbox(checked = state.isStrict(tab?.url), onCheckedChange = null)
+                }
             }
             MenuRow(Icons.Filled.Security, stringResource(if (state.adBlockEnabled) R.string.ad_blocker_on else R.string.ad_blocker_off), close { state.toggleAdBlock() })
             MenuRow(Icons.Filled.Fullscreen, stringResource(R.string.fullscreen), close { state.enterFullscreen() })
