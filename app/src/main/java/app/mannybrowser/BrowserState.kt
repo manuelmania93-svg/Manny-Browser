@@ -309,20 +309,24 @@ class BrowserState(private val context: Context) {
     private fun probeDownloadShell(tab: Tab, url: String, onNotDownload: (() -> Unit)? = null) {
         if (tab.downloadProbed) return
         tab.downloadProbed = true
-        val ua = tab.webView.settings?.userAgentString
-        val cookie = CookieManager.getInstance().getCookie(url)
-        downloadProbeExecutor.execute {
-            val isDownload = probeIsDownload(url, ua, cookie)
-            mediaHandler.post {
-                if (isDownload) {
-                    if (tabs.none { it.id == tab.id }) return@post
-                    if (pendingPopup?.tabId == tab.id) pendingPopup = null
-                    startDownload(url, showToast = true)
-                    // Silent close: this shell was a download, not a blocked popup.
-                    val idx = tabs.indexOfFirst { it.id == tab.id }
-                    if (idx >= 0) closeTab(idx)
-                } else {
-                    onNotDownload?.invoke()
+        // shouldInterceptRequest runs off the main thread: read WebView state on main first.
+        mediaHandler.post {
+            if (tabs.none { it.id == tab.id }) return@post
+            val ua = tab.webView.settings?.userAgentString
+            val cookie = CookieManager.getInstance().getCookie(url)
+            downloadProbeExecutor.execute {
+                val isDownload = probeIsDownload(url, ua, cookie)
+                mediaHandler.post {
+                    if (isDownload) {
+                        if (tabs.none { it.id == tab.id }) return@post
+                        if (pendingPopup?.tabId == tab.id) pendingPopup = null
+                        startDownload(url, showToast = true)
+                        // Silent close: this shell was a download, not a blocked popup.
+                        val idx = tabs.indexOfFirst { it.id == tab.id }
+                        if (idx >= 0) closeTab(idx)
+                    } else {
+                        onNotDownload?.invoke()
+                    }
                 }
             }
         }
