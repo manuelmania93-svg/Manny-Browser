@@ -58,6 +58,8 @@ class Tab(val id: Long, val webView: WebView) {
     var allowOnceUrl: String? = null
     /** Site of the link the user actually tapped to open this window; the first page must land there. */
     @Volatile var expectedDomain: String? = null
+    /** A popup shell already probed and found to be a download; do not probe or close it twice. */
+    @Volatile var downloadProbed: Boolean = false
     /** Scripts strict mode blocked on the current page; reset when a new page starts. */
     @Volatile var strictBlockedCount: Int = 0
     /** A <video> element appeared on the current page; reset when a new page starts. */
@@ -255,6 +257,75 @@ class BrowserState(private val context: Context) {
         if (now - lastPopupToast < 2500) return
         lastPopupToast = now
         Toast.makeText(context, context.getString(R.string.popup_blocked), Toast.LENGTH_SHORT).show()
+    }
+
+    /** Enqueue a file with the system DownloadManager, with the page's cookies and user agent. */
+    private fun startDownload(dlUrl: String, userAgent: String? = null, contentDisposition: String? = null,
+                              mimeType: String? = null, showToast: Boolean = false) {
+        try {
+            val req = DownloadManager.Request(Uri.parse(dlUrl))
+            CookieManager.getInstance().getCookie(dlUrl)?.let { req.addRequestHeader("Cookie", it) }
+            (userAgent ?: currentTab?.webView?.settings?.userAgentString)?.let { req.addRequestHeader("User-Agent", it) }
+            val name = URLUtil.guessFileName(dlUrl, contentDisposition, mimeType)
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            if (showToast) Toast.makeText(context, "Downloading $name", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) { Toast.makeText(context, "Download could not be started", Toast.LENGTH_LONG).show() }
+    }
+
+    private val downloadProbeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Header probe (HEAD, GET fallback): is this URL a file download? Network runs off the main thread. */
+    private fun probeIsDownload(url: String, ua: String?, cookie: String?): Boolean {
+        fun headers(method: String): Pair<String?, String?>? {
+            var c: java.net.HttpURLConnection? = null
+            return try {
+                c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    instanceFollowRedirects = true
+                    ua?.let { setRequestProperty("User-Agent", it) }
+                    cookie?.let { setRequestProperty("Cookie", it) }
+                }
+                if (c.responseCode in 200..399)
+                    c.getHeaderField("Content-Disposition") to c.getHeaderField("Content-Type") else null
+            } catch (_: Exception) { null } finally { c?.disconnect() }
+        }
+        headers("HEAD")?.let { (cd, ct) ->
+            if (app.mannybrowser.adblock.PopupPolicy.isDownloadResponse(cd, ct)) return true
+            // A clean HTML answer on HEAD means page, not a broken probe: no GET needed.
+            if (ct != null) return false
+        }
+        val (cd, ct) = headers("GET") ?: return false
+        return app.mannybrowser.adblock.PopupPolicy.isDownloadResponse(cd, ct)
+    }
+
+    /**
+     * A held or off-site popup window that turns out to serve a file is a download button, not an ad:
+     * start the download and drop the empty shell tab instead of asking or closing it away.
+     */
+    private fun probeDownloadShell(tab: Tab, url: String, onNotDownload: (() -> Unit)? = null) {
+        if (tab.downloadProbed) return
+        tab.downloadProbed = true
+        val ua = tab.webView.settings?.userAgentString
+        val cookie = CookieManager.getInstance().getCookie(url)
+        downloadProbeExecutor.execute {
+            val isDownload = probeIsDownload(url, ua, cookie)
+            mediaHandler.post {
+                if (isDownload) {
+                    if (tabs.none { it.id == tab.id }) return@post
+                    if (pendingPopup?.tabId == tab.id) pendingPopup = null
+                    startDownload(url, showToast = true)
+                    // Silent close: this shell was a download, not a blocked popup.
+                    val idx = tabs.indexOfFirst { it.id == tab.id }
+                    if (idx >= 0) closeTab(idx)
+                } else {
+                    onNotDownload?.invoke()
+                }
+            }
+        }
     }
 
     // --- Media downloader (step 1: direct files, images; streams are only listed) ---
@@ -677,6 +748,7 @@ class BrowserState(private val context: Context) {
                             mediaHandler.post {
                                 if (pendingPopup == null) pendingPopup = PendingPopup(tab.id, u, h, from) else closeTabById(tab.id)
                             }
+                            probeDownloadShell(tab, u)
                         }
                         return EMPTY_RESPONSE
                     }
@@ -686,7 +758,8 @@ class BrowserState(private val context: Context) {
                 ) {
                     tab.expectedDomain = null
                     if (app.mannybrowser.adblock.PopupPolicy.landsOffTappedLink(expected, request.url.host)) {
-                        mediaHandler.post { closePopupTab(tab) }
+                        val u = request.url.toString()
+                        probeDownloadShell(tab, u) { closePopupTab(tab) }
                         return EMPTY_RESPONSE
                     }
                 }
@@ -883,15 +956,7 @@ class BrowserState(private val context: Context) {
             override fun onReceivedTitle(view: WebView, title: String) { tab.title = title }
         }
         wv.setDownloadListener { dlUrl, userAgent, contentDisposition, mimeType, _ ->
-            try {
-                val req = DownloadManager.Request(Uri.parse(dlUrl))
-                CookieManager.getInstance().getCookie(dlUrl)?.let { req.addRequestHeader("Cookie", it) }
-                userAgent?.let { req.addRequestHeader("User-Agent", it) }
-                val name = URLUtil.guessFileName(dlUrl, contentDisposition, mimeType)
-                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            } catch (_: Exception) { Toast.makeText(context, "Download could not be started", Toast.LENGTH_LONG).show() }
+            startDownload(dlUrl, userAgent, contentDisposition, mimeType)
         }
         tabs.add(tab)
         currentTabIndex = tabs.size - 1

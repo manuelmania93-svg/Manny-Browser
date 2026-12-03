@@ -34,6 +34,23 @@ object PopupPolicy {
         return AdBlocker.matches(playerCdnHosts, host.lowercase())
     }
 
+    /**
+     * A response is a file download when it says attachment or carries a known archive/binary MIME.
+     * Deliberately conservative: pages (text/html) and playable media (video/*, audio/*, pdf) stay pages.
+     */
+    fun isDownloadResponse(contentDisposition: String?, contentType: String?): Boolean {
+        val cd = contentDisposition?.lowercase() ?: ""
+        if (cd.contains("attachment")) return true
+        val ct = contentType?.substringBefore(';')?.trim()?.lowercase() ?: return false
+        return ct == "application/octet-stream" ||
+            ct == "application/vnd.android.package-archive" ||
+            ct == "application/zip" ||
+            ct == "application/x-rar-compressed" ||
+            ct == "application/x-7z-compressed" ||
+            ct == "application/x-tar" ||
+            ct == "application/gzip"
+    }
+
     /** Click-tracker style entry path (/click?key=...) used by redirect chains. */
     fun isClickTrackerUrl(url: String): Boolean {
         val u = url.lowercase()

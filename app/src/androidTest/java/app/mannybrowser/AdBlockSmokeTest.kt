@@ -193,6 +193,50 @@ class AdBlockSmokeTest {
         } finally { shot("49-popup-final") }
     }
 
+    /** Poll DownloadManager until a fixture download completes. */
+    private fun awaitDownload(titlePrefix: String, ms: Long = 30000): Boolean {
+        val dm = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val until = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < until) {
+            dm.query(android.app.DownloadManager.Query()).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val t = cursor.getString(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE))
+                    if (t != null && t.startsWith(titlePrefix) &&
+                        cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS)) ==
+                        android.app.DownloadManager.STATUS_SUCCESSFUL) return true
+                }
+            }
+            Thread.sleep(500)
+        }
+        return false
+    }
+
+    @Test
+    fun popupWindowDownloadStartsWithoutAsk() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/popup-download")
+            assertTrue("fixture must load", visible("Popup download fixture"))
+            click("Get file")
+            assertTrue("download from a script-opened window must start without answering a question",
+                awaitDownload("manny-popup-dl"))
+            shot("50-popup-download")
+        } finally { shot("59-popup-download-final") }
+    }
+
+    @Test
+    fun offsitePopupDownloadStarts() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/popup-download-offsite")
+            assertTrue("fixture must load", visible("Offsite download fixture"))
+            click("Offsite file")
+            assertTrue("download must start even when the window lands on another domain",
+                awaitDownload("manny-offsite-dl"))
+            shot("51-offsite-download")
+        } finally { shot("59-offsite-download-final") }
+    }
+
     @Test
     fun strictModeBlocksThirdPartyScripts() {
         launchFresh()

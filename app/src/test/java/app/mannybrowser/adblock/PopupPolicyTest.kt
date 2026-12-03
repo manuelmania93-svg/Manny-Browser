@@ -58,3 +58,17 @@ class StrictPlayerCdnTest {
         assertFalse(PopupPolicy.isPlayerCdn(null))
     }
 }
+
+class DownloadResponseTest {
+    @Test
+    fun downloadResponsesAreDetected() {
+        assertTrue(PopupPolicy.isDownloadResponse("attachment; filename=x.apk", "application/vnd.android.package-archive"))
+        assertTrue(PopupPolicy.isDownloadResponse(null, "application/octet-stream"))
+        assertTrue(PopupPolicy.isDownloadResponse(null, "application/zip"))
+        assertTrue(PopupPolicy.isDownloadResponse("Attachment", null))
+        assertFalse(PopupPolicy.isDownloadResponse(null, "text/html; charset=utf-8"))
+        assertFalse(PopupPolicy.isDownloadResponse(null, "video/mp4"))
+        assertFalse(PopupPolicy.isDownloadResponse(null, null))
+    }
+}
+

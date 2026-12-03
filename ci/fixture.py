@@ -63,6 +63,24 @@ class Handler(BaseHTTPRequestHandler):
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny voice ad fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Voice ad fixture</h1><p>KEEP-ME-VISIBLE</p><script>setTimeout(function(){var d=document.createElement('div');d.style.cssText='position:fixed;right:10px;bottom:120px;width:260px;height:90px;background:#fff;border:2px solid #444;z-index:99999';d.innerHTML='<b>You have (2) Voice Messages</b>';document.body.appendChild(d);},600);</script></body></html>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/popup-download':
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny popup download fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup download fixture</h1><button style="font-size:32px;padding:30px" onclick="window.open('/dl/fake.apk')">Get file</button></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/popup-download-offsite':
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny offsite download fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Offsite download fixture</h1><a style="font-size:32px" href="/dl" onclick="window.open('http://127.0.0.1:8765/dl/fake2.apk');return false;">Offsite file</a></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/dl/redirect':
+            payload=b''
+            self.send_response(302)
+            self.send_header('Location','http://127.0.0.1:8765/dl/fake2.apk')
+        elif self.path == '/dl/fake.apk' or self.path == '/dl/fake2.apk':
+            name=b'manny-popup-dl.apk' if self.path.endswith('fake.apk') else b'manny-offsite-dl.apk'
+            payload=b'PK fake apk fixture bytes'
+            self.send_response(200)
+            self.send_header('Content-Type','application/vnd.android.package-archive')
+            self.send_header('Content-Disposition','attachment; filename='+name.decode())
         elif self.path == '/popup-ask':
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny popup ask fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup ask fixture</h1><button style="font-size:32px;padding:30px" onclick="window.open('http://127.0.0.1:8765/popup-land')">Play video</button></body></html>'''
             self.send_response(200)
@@ -89,4 +107,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
         self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+    def do_HEAD(self):
+        if self.path == '/dl/fake.apk' or self.path == '/dl/fake2.apk':
+            name='manny-popup-dl.apk' if self.path.endswith('fake.apk') else 'manny-offsite-dl.apk'
+            self.send_response(200)
+            self.send_header('Content-Type','application/vnd.android.package-archive')
+            self.send_header('Content-Disposition','attachment; filename='+name)
+            self.send_header('Content-Length','25')
+        else:
+            self.send_response(405)
+        self.end_headers()
+
 HTTPServer(('0.0.0.0',8765),Handler).serve_forever()
