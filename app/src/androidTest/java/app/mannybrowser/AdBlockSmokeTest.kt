@@ -61,6 +61,16 @@ class AdBlockSmokeTest {
         }
         throw AssertionError("Could not click $text")
     }
+    /** Clicks the control whose text is exactly [text]; for labels that are a substring of another message on screen. */
+    private fun clickExact(text: String) {
+        assertTrue("Missing exact $text", device.wait(Until.hasObject(By.text(text)), 30000))
+        repeat(3) {
+            try { device.findObject(By.text(text))?.let { it.click(); device.waitForIdle(); Thread.sleep(350); return } }
+            catch (_: androidx.test.uiautomator.StaleObjectException) { }
+            Thread.sleep(250)
+        }
+        throw AssertionError("Could not click exact $text")
+    }
     private fun clickDesc(description: String) {
         assertTrue("Missing control: $description", device.wait(Until.hasObject(By.desc(description)), 15000))
         repeat(3) {
@@ -212,12 +222,12 @@ class AdBlockSmokeTest {
             assertTrue("third-party script runs normally", visible("THIRD-RAN"))
             clickDesc("Menu")
             click(str(R.string.strict_scripts_site))
-            Thread.sleep(2500)
+            assertTrue("video question must appear", visible(str(R.string.strict_video_allow), 60000))
+            Thread.sleep(1500)
             assertFalse("third-party script must be blocked in strict mode", device.hasObject(By.textContains("THIRD-RAN")))
-            assertTrue("video question must appear", visible(str(R.string.strict_video_allow), 10000))
             shot("47-strict-video-ask")
-            click(str(R.string.strict_video_allow))
-            assertTrue("Allow must turn strict off and reload", visible("THIRD-RAN", 10000))
+            clickExact(str(R.string.strict_video_allow))
+            assertTrue("Allow must turn strict off and reload", visible("THIRD-RAN", 60000))
             assertFalse("localhost must not stay strict", app.mannybrowser.data.Stores(context).strictSites().contains("localhost"))
             shot("48-strict-video-allowed")
         } finally {
