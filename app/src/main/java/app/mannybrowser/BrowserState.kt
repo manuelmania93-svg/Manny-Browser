@@ -155,6 +155,8 @@ class BrowserState(private val context: Context) {
         }
         mediaHandler.postDelayed(probe, 2500)
         mediaHandler.postDelayed(probe, 7000)
+        mediaHandler.postDelayed(probe, 15000)
+        mediaHandler.postDelayed(probe, 30000)
     }
 
     /** Ask once per page when strict mode blocked scripts and the page has a video element. */
@@ -268,6 +270,7 @@ class BrowserState(private val context: Context) {
             (userAgent ?: currentTab?.webView?.settings?.userAgentString)?.let { req.addRequestHeader("User-Agent", it) }
             val name = URLUtil.guessFileName(dlUrl, contentDisposition, mimeType)
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            req.setTitle(name)
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
             if (showToast) Toast.makeText(context, "Downloading $name", Toast.LENGTH_SHORT).show()
@@ -276,8 +279,8 @@ class BrowserState(private val context: Context) {
 
     private val downloadProbeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
-    /** Header probe (HEAD, GET fallback): is this URL a file download? Network runs off the main thread. */
-    private fun probeIsDownload(url: String, ua: String?, cookie: String?): Boolean {
+    /** Header probe (HEAD, GET fallback): the response headers when this URL is a file download, else null. */
+    private fun probeDownloadHeaders(url: String, ua: String?, cookie: String?): Pair<String?, String?>? {
         fun headers(method: String): Pair<String?, String?>? {
             var c: java.net.HttpURLConnection? = null
             return try {
@@ -294,12 +297,12 @@ class BrowserState(private val context: Context) {
             } catch (_: Exception) { null } finally { c?.disconnect() }
         }
         headers("HEAD")?.let { (cd, ct) ->
-            if (app.mannybrowser.adblock.PopupPolicy.isDownloadResponse(cd, ct)) return true
+            if (app.mannybrowser.adblock.PopupPolicy.isDownloadResponse(cd, ct)) return cd to ct
             // A clean HTML answer on HEAD means page, not a broken probe: no GET needed.
-            if (ct != null) return false
+            if (ct != null) return null
         }
-        val (cd, ct) = headers("GET") ?: return false
-        return app.mannybrowser.adblock.PopupPolicy.isDownloadResponse(cd, ct)
+        val (cd, ct) = headers("GET") ?: return null
+        return if (app.mannybrowser.adblock.PopupPolicy.isDownloadResponse(cd, ct)) cd to ct else null
     }
 
     /**
@@ -315,12 +318,12 @@ class BrowserState(private val context: Context) {
             val ua = tab.webView.settings?.userAgentString
             val cookie = CookieManager.getInstance().getCookie(url)
             downloadProbeExecutor.execute {
-                val isDownload = probeIsDownload(url, ua, cookie)
+                val dl = probeDownloadHeaders(url, ua, cookie)
                 mediaHandler.post {
-                    if (isDownload) {
+                    if (dl != null) {
                         if (tabs.none { it.id == tab.id }) return@post
                         if (pendingPopup?.tabId == tab.id) pendingPopup = null
-                        startDownload(url, showToast = true)
+                        startDownload(url, contentDisposition = dl.first, mimeType = dl.second, showToast = true)
                         // Silent close: this shell was a download, not a blocked popup.
                         val idx = tabs.indexOfFirst { it.id == tab.id }
                         if (idx >= 0) closeTab(idx)
