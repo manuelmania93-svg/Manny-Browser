@@ -43,3 +43,18 @@ class PopupPolicyTest {
         assertFalse(PopupPolicy.isRedirectHost("polizei.gv.at"))
     }
 }
+
+class StrictPlayerCdnTest {
+    @Test
+    fun playerCdnHostsAreKeptInStrictMode() {
+        assertTrue(PopupPolicy.isPlayerCdn("cdn.jwplayer.com"))
+        assertTrue(PopupPolicy.isPlayerCdn("vjs.zencdn.net"))
+        assertTrue(PopupPolicy.isPlayerCdn("player.vimeo.com"))
+        assertTrue(PopupPolicy.isPlayerCdn("www.youtube.com"))
+        assertTrue(PopupPolicy.isPlayerCdn("phncdn.com"))
+        assertTrue(PopupPolicy.isPlayerCdn("ei.phncdn.com"))
+        assertFalse(PopupPolicy.isPlayerCdn("ads.example.com"))
+        assertFalse(PopupPolicy.isPlayerCdn("notjwplayer.com.evil.tld"))
+        assertFalse(PopupPolicy.isPlayerCdn(null))
+    }
+}

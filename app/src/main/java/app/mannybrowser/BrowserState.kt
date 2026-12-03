@@ -58,6 +58,12 @@ class Tab(val id: Long, val webView: WebView) {
     var allowOnceUrl: String? = null
     /** Site of the link the user actually tapped to open this window; the first page must land there. */
     @Volatile var expectedDomain: String? = null
+    /** Scripts strict mode blocked on the current page; reset when a new page starts. */
+    @Volatile var strictBlockedCount: Int = 0
+    /** A <video> element appeared on the current page; reset when a new page starts. */
+    @Volatile var videoSeen: Boolean = false
+    /** The strict-mode video question was answered No on this page; reset when a new page starts. */
+    @Volatile var strictVideoDismissed: Boolean = false
     /** Window opened by a tapped script (no link): its first request is held until the user answers the popup prompt. */
     @Volatile var heldPopup: Boolean = false
     @Volatile var heldUrl: String? = null
@@ -124,6 +130,29 @@ class BrowserState(private val context: Context) {
         stores.setStrict(host, !AdBlocker.matches(strictSites, host))
         strictSites = stores.strictSites()
         t.webView.reload()
+    }
+
+    /** Site whose videos may need the scripts strict mode blocked; shows the one-tap allow question. */
+    var strictVideoAsk by mutableStateOf<String?>(null)
+
+    /** Ask once per page when strict mode blocked scripts and the page has a video element. */
+    private fun maybeAskStrictVideo(tab: Tab) {
+        if (strictVideoAsk != null || tab.strictVideoDismissed) return
+        if (!adBlockEnabled || !isStrict(tab.url)) return
+        if (!tab.videoSeen || tab.strictBlockedCount == 0) return
+        strictVideoAsk = AdBlocker.hostOf(tab.url) ?: return
+    }
+
+    /** Yes on the video question: strict mode off for this site (reloads the tab). */
+    fun allowStrictVideo() {
+        strictVideoAsk = null
+        if (isStrict(currentTab?.url)) toggleStrictSite()
+    }
+
+    /** No on the video question: keep blocking, ask again on the next page. */
+    fun denyStrictVideo() {
+        strictVideoAsk = null
+        currentTab?.strictVideoDismissed = true
     }
 
     fun toggleAdBlock() {
@@ -298,6 +327,18 @@ class BrowserState(private val context: Context) {
 
         @android.webkit.JavascriptInterface
         fun blocked() { mediaHandler.post { onPopupBlocked() } }
+
+        @android.webkit.JavascriptInterface
+        fun video(host: String?) {
+            mediaHandler.post {
+                val t = currentTab ?: return@post
+                if (host == null || !host.equals(AdBlocker.hostOf(t.url), ignoreCase = true)) return@post
+                if (!t.videoSeen) {
+                    t.videoSeen = true
+                    maybeAskStrictVideo(t)
+                }
+            }
+        }
     }
 
     private fun setupEarlyBlocking(wv: WebView) {
@@ -637,8 +678,11 @@ class BrowserState(private val context: Context) {
                 }
                 if (adBlockEnabled && !request.isForMainFrame && !isBlockerPaused(pageUrl) && isStrict(pageUrl) &&
                     app.mannybrowser.adblock.PopupPolicy.isScriptFile(request.url.toString()) &&
+                    !app.mannybrowser.adblock.PopupPolicy.isPlayerCdn(request.url.host) &&
                     AdBlocker.isThirdParty(AdBlocker.hostOf(pageUrl), request.url.host ?: "")
                 ) {
+                    tab.strictBlockedCount++
+                    maybeAskStrictVideo(tab)
                     return EMPTY_RESPONSE
                 }
                 if (adBlockEnabled && !isBlockerPaused(pageUrl) &&
@@ -698,6 +742,10 @@ class BrowserState(private val context: Context) {
                 pageStartedAt = System.currentTimeMillis()
                 dialogCount = 0
                 tab.foundMedia.clear()
+                tab.strictBlockedCount = 0
+                tab.videoSeen = false
+                tab.strictVideoDismissed = false
+                if (strictVideoAsk != null) strictVideoAsk = null
             }
             override fun doUpdateVisitedHistory(view: WebView, visitedUrl: String?, isReload: Boolean) {
                 visitedUrl ?: return

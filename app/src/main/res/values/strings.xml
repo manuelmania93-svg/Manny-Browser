@@ -118,4 +118,6 @@
     <string name="popup_ask_no">No</string>
     <string name="popup_ask_yes">Yes</string>
     <string name="strict_scripts_site">Strict: block third-party scripts on this site</string>
+    <string name="strict_video_ask">Videos on %1$s may need the scripts strict mode blocked. Allow scripts on this site?</string>
+    <string name="strict_video_allow">Allow scripts</string>
 </resources>

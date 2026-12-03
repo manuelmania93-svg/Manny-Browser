@@ -205,6 +205,28 @@ class AdBlockSmokeTest {
     }
 
     @Test
+    fun strictVideoAskOffersAllow() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/strict-video")
+            assertTrue("third-party script runs normally", visible("THIRD-RAN"))
+            clickDesc("Menu")
+            click(str(R.string.strict_scripts_site))
+            Thread.sleep(2500)
+            assertFalse("third-party script must be blocked in strict mode", device.hasObject(By.textContains("THIRD-RAN")))
+            assertTrue("video question must appear", visible(str(R.string.strict_video_allow), 10000))
+            shot("47-strict-video-ask")
+            click(str(R.string.strict_video_allow))
+            assertTrue("Allow must turn strict off and reload", visible("THIRD-RAN", 10000))
+            assertFalse("localhost must not stay strict", app.mannybrowser.data.Stores(context).strictSites().contains("localhost"))
+            shot("48-strict-video-allowed")
+        } finally {
+            app.mannybrowser.data.Stores(context).setStrict("localhost", false)
+            shot("49-strict-video-final")
+        }
+    }
+
+    @Test
     fun fakeVoiceMessageBubbleIsHidden() {
         launchFresh()
         try {

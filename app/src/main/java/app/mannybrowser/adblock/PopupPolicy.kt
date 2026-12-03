@@ -13,6 +13,27 @@ object PopupPolicy {
         return AdBlocker.matches(redirectHosts, h)
     }
 
+    /**
+     * Video player and player-CDN hosts that strict mode never blocks, so site players keep working
+     * even when they load their player script from their own CDN domain.
+     */
+    private val playerCdnHosts = setOf(
+        "jwplayer.com", "jwpltx.com", "jwpsrv.com",
+        "zencdn.net",
+        "vimeo.com", "vimeocdn.com",
+        "youtube.com", "youtube-nocookie.com", "ytimg.com", "googlevideo.com",
+        "dailymotion.com", "dmcdn.net",
+        "twitch.tv", "ttvnw.net",
+        "brightcove.net", "brightcove.com",
+        "phncdn.com",
+        "flowplayer.com", "flowplayer.org"
+    )
+
+    fun isPlayerCdn(host: String?): Boolean {
+        if (host == null) return false
+        return AdBlocker.matches(playerCdnHosts, host.lowercase())
+    }
+
     /** Click-tracker style entry path (/click?key=...) used by redirect chains. */
     fun isClickTrackerUrl(url: String): Boolean {
         val u = url.lowercase()

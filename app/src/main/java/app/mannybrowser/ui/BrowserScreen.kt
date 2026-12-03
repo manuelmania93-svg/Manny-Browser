@@ -231,6 +231,7 @@ fun BrowserScreen(state: BrowserState) {
         if (state.mediaSheetOpen) MediaSheet(state)
         if (state.overlay == Overlay.NONE) RedirectBar(state, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
         if (state.overlay == Overlay.NONE) PopupAskBar(state, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
+        if (state.overlay == Overlay.NONE && state.pendingPopup == null) StrictVideoAskBar(state, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
     }
 }
 }

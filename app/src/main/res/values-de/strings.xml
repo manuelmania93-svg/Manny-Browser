@@ -118,4 +118,6 @@
     <string name="popup_ask_no">Nein</string>
     <string name="popup_ask_yes">Ja</string>
     <string name="strict_scripts_site">Strikt: Drittanbieter-Skripte auf dieser Seite blockieren</string>
+    <string name="strict_video_ask">Videos auf %1$s brauchen eventuell Skripte, die der strikte Modus blockiert hat. Skripte auf dieser Seite erlauben?</string>
+    <string name="strict_video_allow">Skripte erlauben</string>
 </resources>
