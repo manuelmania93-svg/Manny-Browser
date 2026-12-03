@@ -775,10 +775,18 @@ class BrowserState(private val context: Context) {
                 pageStartedAt = System.currentTimeMillis()
                 dialogCount = 0
                 tab.foundMedia.clear()
-                tab.strictBlockedCount = 0
-                tab.videoSeen = false
-                tab.strictVideoDismissed = false
-                if (strictVideoAsk != null) strictVideoAsk = null
+                // A reload of the same URL keeps the strict-video state: the strict toggle itself
+                // reloads the tab, and a second reload can start right after the first one blocked
+                // a script and posted the ask - resetting here would silently wipe a pending ask
+                // even though the same page under the same strict setting still blocks the video.
+                val samePageReload = startedUrl != null && startedUrl == tab.url
+                android.util.Log.w("MannyAsk", "pageStarted url=" + startedUrl + " sameReload=" + samePageReload + " ask=" + strictVideoAsk)
+                if (!samePageReload) {
+                    tab.strictBlockedCount = 0
+                    tab.videoSeen = false
+                    tab.strictVideoDismissed = false
+                    if (strictVideoAsk != null) strictVideoAsk = null
+                }
             }
             override fun doUpdateVisitedHistory(view: WebView, visitedUrl: String?, isReload: Boolean) {
                 visitedUrl ?: return
