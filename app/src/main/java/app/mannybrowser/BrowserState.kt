@@ -141,12 +141,16 @@ class BrowserState(private val context: Context) {
      */
     private fun scheduleStrictVideoProbe(tab: Tab) {
         val wv = tab.webView
+        android.util.Log.w("MannyAsk", "probe scheduled tab=" + tab.id + " url=" + tab.url)
         val probe = Runnable {
             // Do not stop at videoSeen: a probe callback can land while a new page just reset
             // strictBlockedCount, and then the ask would be lost for the whole page.
+            android.util.Log.w("MannyAsk", "probe fire tab=" + tab.id + " count=" + tab.strictBlockedCount +
+                " dismissed=" + tab.strictVideoDismissed + " ask=" + strictVideoAsk + " strict=" + isStrict(tab.url) + " url=" + tab.url)
             if (strictVideoAsk != null || tab.strictBlockedCount == 0 || tab.strictVideoDismissed) return@Runnable
             if (!isStrict(tab.url)) return@Runnable
             wv.evaluateJavascript("document.querySelector('video')?'1':'0'") { r ->
+                android.util.Log.w("MannyAsk", "probe js tab=" + tab.id + " r=" + r)
                 if (r != null && r.contains("1")) {
                     tab.videoSeen = true
                     maybeAskStrictVideo(tab)
@@ -161,10 +165,11 @@ class BrowserState(private val context: Context) {
 
     /** Ask once per page when strict mode blocked scripts and the page has a video element. */
     private fun maybeAskStrictVideo(tab: Tab) {
-        if (strictVideoAsk != null || tab.strictVideoDismissed) return
-        if (!adBlockEnabled || !isStrict(tab.url)) return
-        if (!tab.videoSeen || tab.strictBlockedCount == 0) return
+        if (strictVideoAsk != null || tab.strictVideoDismissed) { android.util.Log.w("MannyAsk", "ask skip: ask=" + strictVideoAsk + " dismissed=" + tab.strictVideoDismissed); return }
+        if (!adBlockEnabled || !isStrict(tab.url)) { android.util.Log.w("MannyAsk", "ask skip: adBlock=" + adBlockEnabled + " strict=" + isStrict(tab.url) + " url=" + tab.url); return }
+        if (!tab.videoSeen || tab.strictBlockedCount == 0) { android.util.Log.w("MannyAsk", "ask skip: videoSeen=" + tab.videoSeen + " count=" + tab.strictBlockedCount); return }
         strictVideoAsk = AdBlocker.hostOf(tab.url) ?: return
+        android.util.Log.w("MannyAsk", "ask SET for " + strictVideoAsk)
     }
 
     /** Yes on the video question: strict mode off for this site (reloads the tab). */
@@ -358,7 +363,8 @@ class BrowserState(private val context: Context) {
             mediaHandler.post {
                 val t = currentTab?.takeIf { host.equals(AdBlocker.hostOf(it.url), ignoreCase = true) }
                     ?: tabs.firstOrNull { host.equals(AdBlocker.hostOf(it.url), ignoreCase = true) }
-                    ?: return@post
+                    ?: run { android.util.Log.w("MannyAsk", "bridge video(" + host + "): no tab matched"); return@post }
+                android.util.Log.w("MannyAsk", "bridge video(" + host + ") -> tab=" + t.id + " videoSeen=" + t.videoSeen)
                 if (!t.videoSeen) {
                     t.videoSeen = true
                     maybeAskStrictVideo(t)
