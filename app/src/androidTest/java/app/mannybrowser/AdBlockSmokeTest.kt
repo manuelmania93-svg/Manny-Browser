@@ -184,6 +184,31 @@ class AdBlockSmokeTest {
     }
 
     @Test
+    fun tappedScriptWindowAsksFirst() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/popup-ask")
+            assertTrue("fixture must load", visible("Popup ask fixture"))
+            Thread.sleep(1500)
+            assertEquals("2", tabCount())
+            // No: the window never opens
+            click("Play video")
+            assertTrue("question must appear", visible("wants to open a new window"))
+            shot("42-popup-ask")
+            click(str(R.string.popup_ask_no))
+            Thread.sleep(1500)
+            assertEquals("No must leave the tab count alone", "2", tabCount())
+            // Yes: the window opens and loads
+            click("Play video")
+            assertTrue("question must appear again", visible("wants to open a new window"))
+            click(str(R.string.popup_ask_yes))
+            assertTrue("Yes must load the window", visible("Popup landing"))
+            assertEquals("3", tabCount())
+            shot("43-popup-ask-yes")
+        } finally { shot("49-popup-ask-final") }
+    }
+
+    @Test
     fun pathRulesAndSiteCosmeticRules() {
         launchFresh()
         try {

@@ -43,6 +43,10 @@ class Handler(BaseHTTPRequestHandler):
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny popup fixture</title><script>window.onload=function(){window.open('http://127.0.0.1:8765/popup-land');};</script></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup fixture</h1><a href="http://127.0.0.1:8765/popup-land" target="_blank">Open with gesture</a></body></html>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/popup-ask':
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny popup ask fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup ask fixture</h1><button style="font-size:32px;padding:30px" onclick="window.open('http://127.0.0.1:8765/popup-land')">Play video</button></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
         elif self.path.startswith('/ad-path/banner.js'):
             payload=b"document.getElementById('marker').textContent='PATH-AD-LOADED';"
             self.send_response(200)
