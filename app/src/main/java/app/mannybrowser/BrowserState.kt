@@ -142,7 +142,9 @@ class BrowserState(private val context: Context) {
     private fun scheduleStrictVideoProbe(tab: Tab) {
         val wv = tab.webView
         val probe = Runnable {
-            if (tab.videoSeen || tab.strictBlockedCount == 0 || tab.strictVideoDismissed) return@Runnable
+            // Do not stop at videoSeen: a probe callback can land while a new page just reset
+            // strictBlockedCount, and then the ask would be lost for the whole page.
+            if (strictVideoAsk != null || tab.strictBlockedCount == 0 || tab.strictVideoDismissed) return@Runnable
             if (!isStrict(tab.url)) return@Runnable
             wv.evaluateJavascript("document.querySelector('video')?'1':'0'") { r ->
                 if (r != null && r.contains("1")) {
