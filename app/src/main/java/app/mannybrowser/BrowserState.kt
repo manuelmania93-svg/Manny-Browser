@@ -153,6 +153,8 @@ class BrowserState(private val context: Context) {
         }
         mediaHandler.postDelayed(probe, 2500)
         mediaHandler.postDelayed(probe, 7000)
+        mediaHandler.postDelayed(probe, 15000)
+        mediaHandler.postDelayed(probe, 30000)
     }
 
     /** Ask once per page when strict mode blocked scripts and the page has a video element. */
