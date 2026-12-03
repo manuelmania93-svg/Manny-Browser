@@ -135,6 +135,26 @@ class BrowserState(private val context: Context) {
     /** Site whose videos may need the scripts strict mode blocked; shows the one-tap allow question. */
     var strictVideoAsk by mutableStateOf<String?>(null)
 
+    /**
+     * App-side fallback for the early script's video report: after strict mode blocked its first script,
+     * look for a <video> element on that tab's page directly, so the offer does not depend on page JS.
+     */
+    private fun scheduleStrictVideoProbe(tab: Tab) {
+        val wv = tab.webView
+        val probe = Runnable {
+            if (tab.videoSeen || tab.strictBlockedCount == 0 || tab.strictVideoDismissed) return@Runnable
+            if (!isStrict(tab.url)) return@Runnable
+            wv.evaluateJavascript("document.querySelector('video')?'1':'0'") { r ->
+                if (r != null && r.contains("1")) {
+                    tab.videoSeen = true
+                    maybeAskStrictVideo(tab)
+                }
+            }
+        }
+        mediaHandler.postDelayed(probe, 2500)
+        mediaHandler.postDelayed(probe, 7000)
+    }
+
     /** Ask once per page when strict mode blocked scripts and the page has a video element. */
     private fun maybeAskStrictVideo(tab: Tab) {
         if (strictVideoAsk != null || tab.strictVideoDismissed) return
@@ -330,9 +350,11 @@ class BrowserState(private val context: Context) {
 
         @android.webkit.JavascriptInterface
         fun video(host: String?) {
+            if (host == null) return
             mediaHandler.post {
-                val t = currentTab ?: return@post
-                if (host == null || !host.equals(AdBlocker.hostOf(t.url), ignoreCase = true)) return@post
+                val t = currentTab?.takeIf { host.equals(AdBlocker.hostOf(it.url), ignoreCase = true) }
+                    ?: tabs.firstOrNull { host.equals(AdBlocker.hostOf(it.url), ignoreCase = true) }
+                    ?: return@post
                 if (!t.videoSeen) {
                     t.videoSeen = true
                     maybeAskStrictVideo(t)
@@ -683,6 +705,7 @@ class BrowserState(private val context: Context) {
                 ) {
                     tab.strictBlockedCount++
                     maybeAskStrictVideo(tab)
+                    if (tab.strictBlockedCount == 1) scheduleStrictVideoProbe(tab)
                     return EMPTY_RESPONSE
                 }
                 if (adBlockEnabled && !isBlockerPaused(pageUrl) &&
