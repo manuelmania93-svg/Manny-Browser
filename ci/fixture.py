@@ -43,6 +43,10 @@ class Handler(BaseHTTPRequestHandler):
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny popup fixture</title><script>window.onload=function(){window.open('http://127.0.0.1:8765/popup-land');};</script></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup fixture</h1><a href="http://127.0.0.1:8765/popup-land" target="_blank">Open with gesture</a></body></html>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/voice-ad':
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny voice ad fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Voice ad fixture</h1><p>KEEP-ME-VISIBLE</p><script>setTimeout(function(){var d=document.createElement('div');d.style.cssText='position:fixed;right:10px;bottom:120px;width:260px;height:90px;background:#fff;border:2px solid #444;z-index:99999';d.innerHTML='<b>You have (2) Voice Messages</b>';document.body.appendChild(d);},600);</script></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
         elif self.path == '/popup-ask':
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny popup ask fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Popup ask fixture</h1><button style="font-size:32px;padding:30px" onclick="window.open('http://127.0.0.1:8765/popup-land')">Play video</button></body></html>'''
             self.send_response(200)

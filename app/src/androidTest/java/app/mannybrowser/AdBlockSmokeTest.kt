@@ -184,6 +184,19 @@ class AdBlockSmokeTest {
     }
 
     @Test
+    fun fakeVoiceMessageBubbleIsHidden() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/voice-ad")
+            assertTrue("fixture must load", visible("Voice ad fixture"))
+            Thread.sleep(4500) // bubble is injected after 600 ms
+            assertTrue("normal page text stays", visible("KEEP-ME-VISIBLE", 3000))
+            assertFalse("fake voice message bubble must be hidden", device.hasObject(By.textContains("Voice Messages")))
+            shot("44-voice-ad-hidden")
+        } finally { shot("49-voice-ad-final") }
+    }
+
+    @Test
     fun tappedScriptWindowAsksFirst() {
         launchFresh()
         try {
