@@ -55,7 +55,14 @@ class HlsDownloader(
         c.readTimeout = 60_000
         c.instanceFollowRedirects = true
         c.setRequestProperty("User-Agent", userAgent)
-        referer?.let { c.setRequestProperty("Referer", it) }
+        referer?.let {
+            c.setRequestProperty("Referer", it)
+            // Players send Origin on their playlist/segment XHRs; hotlink-protected CDNs check it.
+            try {
+                val u = java.net.URI(it)
+                if (u.scheme != null && u.host != null) c.setRequestProperty("Origin", u.scheme + "://" + u.host)
+            } catch (_: Exception) { }
+        }
         cookieFor(url)?.let { c.setRequestProperty("Cookie", it) }
         return c
     }

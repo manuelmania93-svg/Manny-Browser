@@ -270,7 +270,7 @@ class BrowserState(private val context: Context) {
 
     /** Enqueue a file with the system DownloadManager, with the page's cookies and user agent. */
     private fun startDownload(dlUrl: String, userAgent: String? = null, contentDisposition: String? = null,
-                              mimeType: String? = null, showToast: Boolean = false) {
+                              mimeType: String? = null, showToast: Boolean = false, referer: String? = null) {
         // Video hosts (LuluStream, Doodstream-style) hand out the HLS playlist itself as the
         // "download": saving that 2 KB text file is useless. Route playlists to the stream
         // downloader, which fetches the segments and saves one MP4.
@@ -278,16 +278,20 @@ class BrowserState(private val context: Context) {
         val dlMime = mimeType?.substringBefore(';')?.trim()?.lowercase()
         val cdNamesPlaylist = contentDisposition?.lowercase()?.contains(".m3u8") == true
         if (dlExt == "m3u8" || dlMime == "application/vnd.apple.mpegurl" || dlMime == "application/x-mpegurl" || cdNamesPlaylist) {
+            // The referer must be the page the player ran on - CDNs (cdn-tnmr.org etc.) 403 the
+            // playlist and segment fetches without it. A download shell has no URL of its own,
+            // so callers pass the opener tab's URL; only fall back to the current tab.
             downloadStream(app.mannybrowser.media.FoundMedia(
                 dlUrl, app.mannybrowser.media.MediaKind.STREAM,
                 app.mannybrowser.media.MediaSniffer.fileName(dlUrl, app.mannybrowser.media.MediaKind.STREAM),
-                currentTab?.webView?.url, true))
+                referer ?: currentTab?.webView?.url, true))
             return
         }
         try {
             val req = DownloadManager.Request(Uri.parse(dlUrl))
             CookieManager.getInstance().getCookie(dlUrl)?.let { req.addRequestHeader("Cookie", it) }
             (userAgent ?: currentTab?.webView?.settings?.userAgentString)?.let { req.addRequestHeader("User-Agent", it) }
+            referer?.let { req.addRequestHeader("Referer", it) }
             val name = URLUtil.guessFileName(dlUrl, contentDisposition, mimeType)
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             req.setTitle(name)
@@ -300,7 +304,7 @@ class BrowserState(private val context: Context) {
     private val downloadProbeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     /** Header probe (HEAD, GET fallback): the response headers when this URL is a file download, else null. */
-    private fun probeDownloadHeaders(url: String, ua: String?, cookie: String?): Pair<String?, String?>? {
+    private fun probeDownloadHeaders(url: String, ua: String?, cookie: String?, referer: String? = null): Pair<String?, String?>? {
         fun headers(method: String): Pair<String?, String?>? {
             var c: java.net.HttpURLConnection? = null
             return try {
@@ -311,6 +315,7 @@ class BrowserState(private val context: Context) {
                     instanceFollowRedirects = true
                     ua?.let { setRequestProperty("User-Agent", it) }
                     cookie?.let { setRequestProperty("Cookie", it) }
+                    referer?.let { setRequestProperty("Referer", it) }
                 }
                 if (c.responseCode in 200..399)
                     c.getHeaderField("Content-Disposition") to c.getHeaderField("Content-Type") else null
@@ -337,13 +342,14 @@ class BrowserState(private val context: Context) {
             if (tabs.none { it.id == tab.id }) return@post
             val ua = tab.webView.settings?.userAgentString
             val cookie = CookieManager.getInstance().getCookie(url)
+            val openerUrl = tabs.firstOrNull { it.id == tab.openerTabId }?.webView?.url
             downloadProbeExecutor.execute {
-                val dl = probeDownloadHeaders(url, ua, cookie)
+                val dl = probeDownloadHeaders(url, ua, cookie, openerUrl)
                 mediaHandler.post {
                     if (dl != null) {
                         if (tabs.none { it.id == tab.id }) return@post
                         if (pendingPopup?.tabId == tab.id) pendingPopup = null
-                        startDownload(url, contentDisposition = dl.first, mimeType = dl.second, showToast = true)
+                        startDownload(url, contentDisposition = dl.first, mimeType = dl.second, showToast = true, referer = openerUrl)
                         // Silent close: this shell was a download, not a blocked popup.
                         val idx = tabs.indexOfFirst { it.id == tab.id }
                         if (idx >= 0) closeTab(idx)
@@ -821,7 +827,8 @@ class BrowserState(private val context: Context) {
                     }
                     return EMPTY_RESPONSE
                 }
-                app.mannybrowser.media.MediaSniffer.fromRequest(request.url.toString(), null, pageUrl)?.let { found ->
+                app.mannybrowser.media.MediaSniffer.fromRequest(request.url.toString(), null,
+                    request.requestHeaders?.get("Referer") ?: pageUrl)?.let { found ->
                     mediaHandler.post { addFound(tab, found) }
                 }
                 return super.shouldInterceptRequest(view, request)
@@ -992,7 +999,10 @@ class BrowserState(private val context: Context) {
             override fun onReceivedTitle(view: WebView, title: String) { tab.title = title }
         }
         wv.setDownloadListener { dlUrl, userAgent, contentDisposition, mimeType, _ ->
-            startDownload(dlUrl, userAgent, contentDisposition, mimeType)
+            val own = tab.webView.url
+            val ref = if (own.isNullOrBlank() || own == dlUrl || own.startsWith("about:"))
+                tabs.firstOrNull { it.id == tab.openerTabId }?.webView?.url else own
+            startDownload(dlUrl, userAgent, contentDisposition, mimeType, referer = ref)
         }
         tabs.add(tab)
         currentTabIndex = tabs.size - 1
