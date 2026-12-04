@@ -271,6 +271,19 @@ class BrowserState(private val context: Context) {
     /** Enqueue a file with the system DownloadManager, with the page's cookies and user agent. */
     private fun startDownload(dlUrl: String, userAgent: String? = null, contentDisposition: String? = null,
                               mimeType: String? = null, showToast: Boolean = false) {
+        // Video hosts (LuluStream, Doodstream-style) hand out the HLS playlist itself as the
+        // "download": saving that 2 KB text file is useless. Route playlists to the stream
+        // downloader, which fetches the segments and saves one MP4.
+        val dlExt = app.mannybrowser.media.MediaSniffer.extensionOf(dlUrl)
+        val dlMime = mimeType?.substringBefore(';')?.trim()?.lowercase()
+        val cdNamesPlaylist = contentDisposition?.lowercase()?.contains(".m3u8") == true
+        if (dlExt == "m3u8" || dlMime == "application/vnd.apple.mpegurl" || dlMime == "application/x-mpegurl" || cdNamesPlaylist) {
+            downloadStream(app.mannybrowser.media.FoundMedia(
+                dlUrl, app.mannybrowser.media.MediaKind.STREAM,
+                app.mannybrowser.media.MediaSniffer.fileName(dlUrl, app.mannybrowser.media.MediaKind.STREAM),
+                currentTab?.webView?.url, true))
+            return
+        }
         try {
             val req = DownloadManager.Request(Uri.parse(dlUrl))
             CookieManager.getInstance().getCookie(dlUrl)?.let { req.addRequestHeader("Cookie", it) }
