@@ -38,7 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-enum class Overlay { NONE, TABS, BOOKMARKS, HISTORY, DOWNLOADS, UPDATE, SETTINGS }
+enum class Overlay { NONE, TABS, BOOKMARKS, HISTORY, DOWNLOADS, UPDATE, SETTINGS, ADDRESS }
 
 class Tab(val id: Long, val webView: WebView) {
     var url by mutableStateOf<String?>(null)
@@ -167,6 +167,27 @@ class BrowserState(private val context: Context) {
         tabGroups.add(group)
         persistSession()
         return group
+    }
+
+    fun addToGroup(groupId: Long, members: List<Long>) {
+        val group = tabGroups.firstOrNull { it.id == groupId } ?: return
+        val ids = members.distinct().filter { id -> tabs.any { it.id == id } && id !in group.tabIds }
+        if (ids.isEmpty()) return
+        tabGroups.forEach { g -> if (g.id != groupId) g.tabIds.removeAll(ids.toSet()) }
+        tabGroups.removeAll { it.tabIds.isEmpty() }
+        group.tabIds.addAll(ids)
+        persistSession()
+    }
+
+    /** Tabs the user pulled out of a group: they stay single cards instead of re-joining the same-site auto group. */
+    val autoGroupOptOut = mutableStateListOf<Long>()
+
+    /** Takes a tab out of its manual group (or out of its same-site auto group) and keeps it as a loose tab. */
+    fun removeFromGroup(tabId: Long) {
+        tabGroups.forEach { g -> g.tabIds.remove(tabId) }
+        tabGroups.removeAll { it.tabIds.isEmpty() }
+        if (tabId !in autoGroupOptOut) autoGroupOptOut.add(tabId)
+        persistSession()
     }
 
     fun renameGroup(groupId: Long, name: String) {

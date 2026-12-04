@@ -272,6 +272,23 @@ class BrowserSmokeTest {
             assertTrue("Media download did not complete", downloaded)
         } finally { shot("61-media-final") }
     }
+    @Test fun addressViewDoubleTapStarAndBack() {
+        launch()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8765/media-test"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("Fixture not loaded", visible("Media fixture"))
+            assertTrue("Add favorite star missing", device.wait(Until.hasObject(By.desc("Add favorite")), 10000))
+            clickDesc("Add favorite")
+            assertTrue("Star did not toggle", device.wait(Until.hasObject(By.desc("Remove favorite")), 5000))
+            clickDesc("Remove favorite")
+            val field = device.findObject(By.clazz("android.widget.EditText"))
+            val c = field.visibleCenter; device.click(c.x, c.y); device.click(c.x, c.y)
+            assertTrue("Address view did not open on double tap", device.wait(Until.hasObject(By.desc("Address view")), 5000))
+            shot("70-address-view")
+            device.pressBack()
+            assertTrue("Back did not return to the page", visible("Media fixture"))
+        } finally { shot("71-address-final") }
+    }
     @Test fun siteInfoAndSettingsStandalone() {
         launch()
         try {

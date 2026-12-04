@@ -42,6 +42,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +94,11 @@ fun TabGridScreen(state: BrowserState) {
     var nameDialogFor by remember { mutableStateOf<Long?>(null) }
     var colorDialogFor by remember { mutableStateOf<Long?>(null) }
     var createDialogFor by remember { mutableStateOf<List<Long>?>(null) }
+    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragPointer by remember { mutableStateOf(Offset.Zero) }
+    val dropTarget: String? = dragKey?.let { dk -> bounds.entries.firstOrNull { it.key != dk && it.value.contains(dragPointer) }?.key }
 
     val searching = query.isNotBlank()
     val matches: (Tab) -> Boolean = { tab ->
@@ -100,17 +114,39 @@ fun TabGridScreen(state: BrowserState) {
         }
     }
     val manualIds = state.tabGroups.flatMap { it.tabIds }.toSet()
-    val loose = state.tabs.filter { it.id !in manualIds && matches(it) }
+    val loose = state.tabs.filter { it.id !in manualIds && it.id !in state.autoGroupOptOut && matches(it) }
     TabGroups.group(loose.map { TabGroups.Entry(it.id, it.url) }).forEach { g ->
         if (g.tabIds.size > 1 && g.site != null) cards += Card.AutoGroup(g.site, g.tabIds)
         else g.tabIds.forEach { id -> state.tabs.firstOrNull { it.id == id }?.let { cards += Card.Single(it) } }
     }
+    state.tabs.filter { it.id !in manualIds && it.id in state.autoGroupOptOut && matches(it) }.forEach { cards += Card.Single(it) }
     if (searching) {
         cards.clear()
         state.tabGroups.filter { it.name.contains(query, true) }.forEach { cards += Card.Manual(it) }
         state.tabs.filter { matches(it) }.forEach { cards += Card.Single(it) }
     }
 
+    fun cardTabIds(c: Card): List<Long> = when (c) {
+        is Card.Single -> listOf(c.tab.id)
+        is Card.AutoGroup -> c.tabIds
+        is Card.Manual -> c.group.tabIds.toList()
+    }
+    fun dropDragged() {
+        val dk = dragKey
+        val target = dropTarget
+        dragKey = null; dragDelta = Offset.Zero
+        if (dk == null || target == null) return
+        val dragged = cards.firstOrNull { it.key == dk } ?: return
+        val dest = cards.firstOrNull { it.key == target } ?: return
+        if (dest is Card.Manual) {
+            state.addToGroup(dest.group.id, cardTabIds(dragged))
+        } else {
+            createDialogFor = (cardTabIds(dest) + cardTabIds(dragged)).distinct()
+        }
+    }
+
+    // pointerInput blocks outlive recompositions: they must call the newest dropDragged, not the first one they captured.
+    val dropDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropDragged() })
     val expanded = cards.firstOrNull { it.key == expandedKey }
     BackHandlerCompat(enabled = expanded != null || selecting) {
         when {
@@ -160,6 +196,7 @@ fun TabGridScreen(state: BrowserState) {
 
             if (expanded != null && expandMembers != null) {
                 MemberGrid(state, expandMembers, selecting, selected.value,
+                    onUngroup = { id -> state.removeFromGroup(id) },
                     onSelect = { id ->
                         selected.value = selected.value.let { if (id in it) it - id else it + id }
                     },
@@ -186,6 +223,31 @@ fun TabGridScreen(state: BrowserState) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(cards, key = { it.key }) { card ->
+                      val isDragged = dragKey == card.key
+                      val isTarget = dropTarget == card.key
+                      Box(
+                        Modifier
+                            .zIndex(if (isDragged) 1f else 0f)
+                            .onGloballyPositioned { bounds[card.key] = it.boundsInRoot() }
+                            .graphicsLayer {
+                                if (isDragged) { translationX = dragDelta.x; translationY = dragDelta.y; scaleX = 0.92f; scaleY = 0.92f; alpha = 0.9f }
+                            }
+                            .then(if (isTarget) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier)
+                            .then(if (!selecting && card !is Card.Manual) Modifier.pointerInput(card.key) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { off ->
+                                        dragKey = card.key; dragDelta = Offset.Zero
+                                        dragPointer = (bounds[card.key]?.topLeft ?: Offset.Zero) + off
+                                    },
+                                    onDrag = { change, delta ->
+                                        change.consume()
+                                        dragDelta += delta; dragPointer += delta
+                                    },
+                                    onDragEnd = { dropDraggedNow() },
+                                    onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
+                                )
+                            } else Modifier)
+                      ) {
                         when (card) {
                             is Card.Single -> TabCard(state, card.tab, selecting,
                                 checked = card.tab.id in selected.value,
@@ -219,6 +281,7 @@ fun TabGridScreen(state: BrowserState) {
                                 onSelectTabs = { selecting = true },
                                 onOpen = { expandedKey = card.key })
                         }
+                      }
                     }
                 }
             }
@@ -365,17 +428,68 @@ private fun ExpandedHeader(state: BrowserState, card: Card, onBack: () -> Unit) 
 @Composable
 private fun MemberGrid(
     state: BrowserState, members: List<Tab>, selecting: Boolean, selected: Set<Long>,
-    onSelect: (Long) -> Unit, onOpen: (Tab) -> Unit
+    onUngroup: (Long) -> Unit, onSelect: (Long) -> Unit, onOpen: (Tab) -> Unit
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize().padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(members, key = { it.id }) { tab ->
-            TabCard(state, tab, selecting, checked = tab.id in selected,
-                onToggleSelect = { onSelect(tab.id) }, onOpen = { onOpen(tab) })
+    val bounds = remember { mutableStateMapOf<Long, Rect>() }
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragPointer by remember { mutableStateOf(Offset.Zero) }
+    var stripBounds by remember { mutableStateOf<Rect?>(null) }
+    val overStrip = dragId != null && stripBounds?.contains(dragPointer) == true
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(members, key = { it.id }) { tab ->
+                val isDragged = dragId == tab.id
+                Box(
+                    Modifier
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .onGloballyPositioned { bounds[tab.id] = it.boundsInRoot() }
+                        .graphicsLayer {
+                            if (isDragged) { translationX = dragDelta.x; translationY = dragDelta.y; scaleX = 0.92f; scaleY = 0.92f; alpha = 0.9f }
+                        }
+                        .then(if (!selecting) Modifier.pointerInput(tab.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { off ->
+                                    dragId = tab.id; dragDelta = Offset.Zero
+                                    dragPointer = (bounds[tab.id]?.topLeft ?: Offset.Zero) + off
+                                },
+                                onDrag = { change, delta ->
+                                    change.consume()
+                                    dragDelta += delta; dragPointer += delta
+                                },
+                                onDragEnd = {
+                                    val id = dragId
+                                    val drop = stripBounds?.contains(dragPointer) == true
+                                    dragId = null; dragDelta = Offset.Zero
+                                    if (id != null && drop) onUngroup(id)
+                                },
+                                onDragCancel = { dragId = null; dragDelta = Offset.Zero }
+                            )
+                        } else Modifier)
+                ) {
+                    TabCard(state, tab, selecting, checked = tab.id in selected,
+                        onToggleSelect = { onSelect(tab.id) }, onOpen = { onOpen(tab) },
+                        onRemove = { onUngroup(tab.id) })
+                }
+            }
+        }
+        if (dragId != null) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).height(72.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (overStrip) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer)
+                    .onGloballyPositioned { stripBounds = it.boundsInRoot() }
+                    .semantics { contentDescription = "Remove from group drop zone" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(stringResource(R.string.drop_to_ungroup),
+                    color = if (overStrip) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)
+            }
         }
     }
 }
@@ -394,7 +508,7 @@ private fun SelectBadge(checked: Boolean, label: String) {
 @Composable
 private fun TabCard(
     state: BrowserState, tab: Tab, selecting: Boolean, checked: Boolean,
-    onToggleSelect: () -> Unit, onOpen: () -> Unit
+    onToggleSelect: () -> Unit, onOpen: () -> Unit, onRemove: (() -> Unit)? = null
 ) {
     val label = tab.title.ifBlank { tab.url ?: stringResource(R.string.new_tab) }
     val active = state.currentTab?.id == tab.id
@@ -415,6 +529,10 @@ private fun TabCard(
             if (selecting) {
                 SelectBadge(checked, label)
             } else {
+                if (onRemove != null) {
+                    Text(stringResource(R.string.ungroup_tab), Modifier.clickable(onClick = onRemove).padding(horizontal = 6.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
                 IconButton(onClick = {
                     val index = state.tabs.indexOfFirst { it.id == tab.id }
                     if (index >= 0) state.closeTab(index)

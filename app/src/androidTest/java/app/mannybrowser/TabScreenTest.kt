@@ -199,4 +199,23 @@ class TabScreenTest {
         assertTrue("Automatic site card back", visible("localhost"))
         assertTrue("Two tabs still there", visible(str(R.string.tab_count, 2)))
     }
+    @Test fun dragOneTabOntoAnotherCreatesGroup() {
+        launch()
+        open("http://localhost:8765")
+        open("http://127.0.0.1:8765/second")
+        tabs()
+        assertTrue("First card", visible("Manny fixture"))
+        assertTrue("Second card", visible("Second fixture"))
+        val a = boundsFromSnapshot("text", "Manny fixture")!!
+        val b = boundsFromSnapshot("text", "Second fixture")!!
+        shot("drag-before")
+        device.executeShellCommand("input draganddrop ${a.centerX()} ${a.centerY() + 200} ${b.centerX()} ${b.centerY() + 200} 1800").let { }
+        device.waitForIdle(); Thread.sleep(1200)
+        shot("drag-after")
+        assertTrue("Group name dialog after dropping tab onto tab", visible(str(R.string.save)))
+        fillDialogField("Dragged")
+        clickText(str(R.string.save))
+        assertTrue("Group card with name", visible("Dragged"))
+    }
+
 }
