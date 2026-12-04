@@ -1,4 +1,11 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import struct, zlib
+def _png(w, h):
+    raw = b''.join(b'\x00' + b'\x30\x60\xc0' * w for _ in range(h))
+    def chunk(t, d):
+        c = struct.pack('>I', len(d)) + t + d
+        return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/ads.js':
@@ -12,6 +19,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type','application/octet-stream')
             self.send_header('Content-Disposition','attachment; filename=manny-test.txt')
+        elif self.path == '/media-test':
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny media fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Media fixture</h1><video src="/clip.mp4" width="300" height="160" controls preload="auto"></video><br><img src="/big.png" width="300" height="300"><img src="/tiny.png" width="20" height="20"></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/clip.mp4':
+            payload=b'\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom' + b'manny-media-fixture' * 40
+            self.send_response(200)
+            self.send_header('Content-Type','video/mp4')
+        elif self.path == '/big.png':
+            payload=_png(320, 320)
+            self.send_response(200)
+            self.send_header('Content-Type','image/png')
+        elif self.path == '/tiny.png':
+            payload=_png(20, 20)
+            self.send_response(200)
+            self.send_header('Content-Type','image/png')
         elif self.path == '/adblock-test':
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny adblock fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Adblock fixture</h1><div id="marker">AD-PENDING</div><div class="ad-banner">SHOULD-BE-HIDDEN</div><script>function mark(t){document.getElementById('marker').textContent=t;document.title=t;}</script><script src="http://10.0.2.2:8765/ads.js" onerror="mark('AD-BLOCKED')"></script></body></html>'''
             self.send_response(200)

@@ -21,6 +21,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -128,10 +130,39 @@ fun HistoryScreen(state: BrowserState) {
     }
 }
 
+private data class DlRow(
+    val id: Long, val title: String, val status: Int, val total: Long, val sofar: Long, val reason: Int,
+)
+
+private fun fmtSize(b: Long): String = when {
+    b >= 1L shl 30 -> String.format("%.2f GB", b / 1073741824.0)
+    b >= 1L shl 20 -> String.format("%.1f MB", b / 1048576.0)
+    b >= 1L shl 10 -> String.format("%.0f KB", b / 1024.0)
+    else -> "$b B"
+}
+
 @Composable
 fun DownloadsScreen(state: BrowserState) {
     val context = LocalContext.current
-    val downloads = queryDownloads(context)
+    var downloads by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(queryDownloads(context)) }
+    val speeds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<Long, Long>() }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var last = downloads.associate { it.id to it.sofar }
+        var lastAt = System.currentTimeMillis()
+        while (true) {
+            kotlinx.coroutines.delay(700)
+            val now = queryDownloads(context)
+            val t = System.currentTimeMillis()
+            val dt = (t - lastAt).coerceAtLeast(1)
+            now.forEach { d ->
+                val prev = last[d.id]
+                speeds[d.id] = if (prev != null && d.status == DownloadManager.STATUS_RUNNING) ((d.sofar - prev) * 1000 / dt).coerceAtLeast(0L) else 0L
+            }
+            last = now.associate { it.id to it.sofar }
+            lastAt = t
+            downloads = now
+        }
+    }
     ListShell(stringResource(R.string.downloads), state) {
         if (downloads.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -139,14 +170,36 @@ fun DownloadsScreen(state: BrowserState) {
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
-                items(downloads) { d ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(d, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                items(downloads, key = { it.id }) { d ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(d.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (d.status == DownloadManager.STATUS_RUNNING || d.status == DownloadManager.STATUS_PENDING || d.status == DownloadManager.STATUS_PAUSED) {
+                                IconButton(onClick = {
+                                    try { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(d.id) } catch (_: Exception) { }
+                                }) { Icon(Icons.Filled.Close, contentDescription = "Cancel download") }
+                            }
                         }
+                        val active = d.status == DownloadManager.STATUS_RUNNING || d.status == DownloadManager.STATUS_PENDING || d.status == DownloadManager.STATUS_PAUSED
+                        if (active) {
+                            if (d.total > 0) {
+                                androidx.compose.material3.LinearProgressIndicator(progress = { (d.sofar.toFloat() / d.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                            } else {
+                                androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                            }
+                        }
+                        val sp = speeds[d.id] ?: 0L
+                        val line = when (d.status) {
+                            DownloadManager.STATUS_SUCCESSFUL -> "Done, " + fmtSize(d.total.coerceAtLeast(d.sofar))
+                            DownloadManager.STATUS_FAILED -> "Failed (error " + d.reason + ")"
+                            DownloadManager.STATUS_PENDING -> "Waiting to start..."
+                            DownloadManager.STATUS_PAUSED -> "Paused, " + fmtSize(d.sofar)
+                            else -> {
+                                val pct = if (d.total > 0) (d.sofar * 100 / d.total).toString() + "%  " else ""
+                                pct + fmtSize(d.sofar) + (if (d.total > 0) " / " + fmtSize(d.total) else "") + (if (sp > 0) "  " + fmtSize(sp) + "/s" else "")
+                            }
+                        }
+                        Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
             }
@@ -154,15 +207,27 @@ fun DownloadsScreen(state: BrowserState) {
     }
 }
 
-private fun queryDownloads(context: Context): List<String> {
+private fun queryDownloads(context: Context): List<DlRow> {
     val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    val out = mutableListOf<String>()
+    val out = mutableListOf<DlRow>()
     try {
         val c = dm.query(DownloadManager.Query())
         c?.use {
-            val idx = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+            val iId = it.getColumnIndex(DownloadManager.COLUMN_ID)
+            val iT = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+            val iS = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+            val iTot = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            val iSo = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val iR = it.getColumnIndex(DownloadManager.COLUMN_REASON)
             while (it.moveToNext()) {
-                if (idx >= 0) out.add(it.getString(idx) ?: "?")
+                out.add(DlRow(
+                    if (iId >= 0) it.getLong(iId) else out.size.toLong(),
+                    (if (iT >= 0) it.getString(iT) else null) ?: "?",
+                    if (iS >= 0) it.getInt(iS) else 0,
+                    if (iTot >= 0) it.getLong(iTot) else -1,
+                    if (iSo >= 0) it.getLong(iSo) else 0,
+                    if (iR >= 0) it.getInt(iR) else 0,
+                ))
             }
         }
     } catch (_: Exception) { }
