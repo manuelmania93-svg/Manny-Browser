@@ -83,6 +83,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          # 2 GB (pixel_6 default) ran the guest dry mid-suite: app heap at 2% free,
+          # heavy GC, then the emulator process died (runs 48765546129, 48787316328,
+          # 48802500703). 3 GB keeps headroom without starving the 7 GB runner.
+          ram-size: 3072M
           disable-animations: true
           script: bash ci/smoke.sh
       - uses: actions/upload-artifact@v4
