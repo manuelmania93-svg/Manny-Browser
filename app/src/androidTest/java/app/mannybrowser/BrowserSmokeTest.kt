@@ -294,8 +294,8 @@ class BrowserSmokeTest {
             // full-screen address view is gone with the widened bar.
             val field = device.findObject(By.clazz("android.widget.EditText"))
             val c = field.visibleCenter; device.click(c.x, c.y); device.click(c.x, c.y)
-            assertTrue("double-tap menu did not open", visible(str(R.string.copy_url), 5000))
-            assertTrue("search entry missing", visible(str(R.string.search_in_google), 3000))
+            assertTrue("double-tap menu did not open", visible(str(R.string.copy_url)))
+            assertTrue("search entry missing", visible(str(R.string.search_in_google)))
             shot("70-address-double-tap-menu")
             click(str(R.string.delete))
             assertTrue("Delete must clear the field", device.wait(Until.hasObject(By.clazz("android.widget.EditText").text("")), 5000))
