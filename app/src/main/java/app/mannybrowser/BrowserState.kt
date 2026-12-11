@@ -765,8 +765,9 @@ class BrowserState(private val context: Context) {
             }
         }
         // Global JS-timer freeze while the overview is open (the current tab is covered anyway);
-        // BrowserScreen resumes timers when the overview closes.
-        WebView.pauseTimers()
+        // BrowserScreen resumes timers when the overview closes. pauseTimers is an instance
+        // method with GLOBAL effect - any live WebView issues it for all of them.
+        tabs.firstOrNull()?.webView?.pauseTimers()
         overlay = Overlay.TABS
     }
 

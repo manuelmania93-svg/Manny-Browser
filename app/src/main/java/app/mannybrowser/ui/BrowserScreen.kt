@@ -104,7 +104,7 @@ fun BrowserScreen(state: BrowserState) {
     LaunchedEffect(state.overlay) {
         if (state.overlay != Overlay.TABS) {
             state.tabs.forEach { it.webView.onResume() }
-            android.webkit.WebView.resumeTimers()
+            state.tabs.firstOrNull()?.webView?.resumeTimers() // global effect, any instance issues it
         }
     }
 
