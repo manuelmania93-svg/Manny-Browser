@@ -801,10 +801,24 @@ private fun PreviewBox(tab: Tab, height: androidx.compose.ui.unit.Dp) {
             Image(bitmap.asImageBitmap(), contentDescription = "Page preview",
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize())
-        } ?: Text(
-            if (tab.url == null) stringResource(R.string.new_tab) else stringResource(R.string.loading_page),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center)
-        )
+        } ?: if (tab.url == null) {
+            Text(stringResource(R.string.new_tab),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
+        } else {
+            // No snapshot (tab never foregrounded since restore/open): show a static card
+            // instead of a perpetual "loading" label - nothing is loading in this view.
+            val label = tab.title.ifBlank { app.mannybrowser.adblock.AdBlocker.hostOf(tab.url) ?: tab.url!! }
+            Column(Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                tab.favicon?.let { icon ->
+                    Image(icon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(28.dp))
+                } ?: Text(label.take(1).uppercase(), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.titleLarge)
+                Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

@@ -743,7 +743,16 @@ class BrowserState(private val context: Context) {
         tab.preview = bitmap
     }
 
-    fun showTabs() { captureCurrentPreview(); overlay = Overlay.TABS }
+    fun showTabs() {
+        captureCurrentPreview()
+        // Background tabs stuck mid-load keep churning (layout/paint, media decode) and that
+        // freezes the overview on real phones. Pause every background WebView while the
+        // overview is open; BrowserScreen resumes them when any other overlay/state returns.
+        // onPause does not stop JS timers (pauseTimers is global) - noted limitation.
+        val cur = currentTab
+        tabs.forEach { if (it != cur) it.webView.onPause() }
+        overlay = Overlay.TABS
+    }
 
     fun newTab(url: String? = null): Tab {
         captureCurrentPreview()

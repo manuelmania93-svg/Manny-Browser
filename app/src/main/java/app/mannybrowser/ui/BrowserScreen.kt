@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +97,12 @@ fun BrowserScreen(state: BrowserState) {
             tab?.url != null -> state.goHome()
             state.tabs.size > 1 -> state.closeTab(state.currentTabIndex)
         }
+    }
+
+    // Leaving the tab overview (any path: open tab, new tab, Back) resumes the WebViews
+    // showTabs() paused. onResume on an unpaused WebView is a no-op.
+    LaunchedEffect(state.overlay) {
+        if (state.overlay != Overlay.TABS) state.tabs.forEach { it.webView.onResume() }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
