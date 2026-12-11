@@ -11,6 +11,7 @@
     <string name="save">Speichern</string>
     <string name="delete">Löschen</string>
     <string name="copy_url">URL kopieren</string>
+    <string name="open_in_new_tab">In neuem Tab öffnen</string>
     <string name="search_in_google">In Google suchen</string>
     <string name="remove_favorite">Favorit entfernen?</string>
     <string name="site_icon">Seitensymbol</string>

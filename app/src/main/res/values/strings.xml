@@ -11,6 +11,7 @@
     <string name="save">Save</string>
     <string name="delete">Delete</string>
     <string name="copy_url">Copy URL</string>
+    <string name="open_in_new_tab">Open in new tab</string>
     <string name="search_in_google">Search in Google</string>
     <string name="remove_favorite">Remove favorite?</string>
     <string name="site_icon">Site icon</string>

@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -269,6 +272,18 @@ fun BrowserScreen(state: BrowserState) {
         }
 
         if (state.menuOpen) MenuSheet(state)
+        // Long-press on a link: offer to open it in a new tab.
+        state.linkMenuUrl?.let { linkUrl ->
+            AlertDialog(
+                onDismissRequest = { state.linkMenuUrl = null },
+                title = { Text(linkUrl, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) },
+                confirmButton = {
+                    TextButton(onClick = { state.linkMenuUrl = null; state.openInNewTab(linkUrl) }) {
+                        Text(stringResource(R.string.open_in_new_tab))
+                    }
+                }
+            )
+        }
         if (state.siteInfoOpen) SiteInfoSheet(state)
         if (state.mediaSheetOpen) MediaSheet(state)
         if (state.overlay == Overlay.NONE) RedirectBar(state, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))

@@ -105,6 +105,8 @@ class BrowserState(private val context: Context) {
     var fullscreen by mutableStateOf(false)
     var findBarOpen by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
+    /** URL of a link the user long-pressed; non-null shows the link menu in BrowserScreen. */
+    var linkMenuUrl by mutableStateOf<String?>(null)
     var siteInfoOpen by mutableStateOf(false)
     var mediaSheetOpen by mutableStateOf(false)
     var desktopSite by mutableStateOf(false)
@@ -759,6 +761,18 @@ class BrowserState(private val context: Context) {
         var pageStartedAt = 0L
         var dialogCount = 0
         wv.setOnTouchListener { _, _ -> lastTouch = System.currentTimeMillis(); false }
+        // Long-press on a link offers "Open in new tab"; everything else passes through.
+        wv.setOnLongClickListener { _ ->
+            val hit = wv.hitTestResult
+            val u = hit.extra
+            if ((hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                    hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+                u != null && (u.startsWith("http://") || u.startsWith("https://"))
+            ) {
+                linkMenuUrl = u
+                true
+            } else false
+        }
         wv.settings.javaScriptEnabled = true
         setupEarlyBlocking(wv)
         wv.settings.domStorageEnabled = true
