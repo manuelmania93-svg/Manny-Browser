@@ -200,8 +200,49 @@ fun TabGridScreen(state: BrowserState) {
         }
     }
 
+    /** List mode drop: onto a manual group adds to it; onto a tab's middle groups them;
+     * onto a tab's top/bottom edge reorders; an auto group accepts reorder next to it. */
+    fun dropListDragged() {
+        val dk = dragKey
+        val pointer = dragPointer
+        val target = dropTarget
+        dragKey = null; dragDelta = Offset.Zero
+        if (dk == null) return
+        val dragged = cards.firstOrNull { it.key == dk } as? Card.Single ?: return
+        val draggedId = dragged.tab.id
+        fun moveNear(anchorId: Long, before: Boolean) {
+            if (draggedId == anchorId) return
+            val anchorIdx = state.tabs.indexOfFirst { it.id == anchorId }
+            val fromIdx = state.tabs.indexOfFirst { it.id == draggedId }
+            if (anchorIdx < 0 || fromIdx < 0) return
+            var to = if (before) anchorIdx else anchorIdx + 1
+            if (fromIdx < to) to -= 1
+            state.moveTab(draggedId, to)
+        }
+        when (val dest = target?.let { tk -> cards.firstOrNull { it.key == tk } }) {
+            is Card.Manual -> state.addToGroup(dest.group.id, listOf(draggedId))
+            is Card.AutoGroup -> moveNear(dest.tabIds.first(), before = true)
+            is Card.Single -> {
+                val b = bounds[dest.key]
+                val frac = if (b != null && b.height > 0f) (pointer.y - b.top) / b.height else 0.5f
+                if (frac < 0.30f) moveNear(dest.tab.id, before = true)
+                else if (frac > 0.70f) moveNear(dest.tab.id, before = false)
+                else {
+                    val gid = state.tabGroups.firstOrNull { dest.tab.id in it.tabIds }?.id
+                    if (gid != null) state.addToGroup(gid, listOf(draggedId))
+                    else state.createGroup(
+                        app.mannybrowser.adblock.AdBlocker.hostOf(dest.tab.url) ?: "Group",
+                        state.tabGroups.size % GroupColors.size,
+                        listOf(dest.tab.id, draggedId))
+                }
+            }
+            null -> {}
+        }
+    }
+
     // pointerInput blocks outlive recompositions: they must call the newest dropDragged, not the first one they captured.
     val dropDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropDragged() })
+    val dropListDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropListDragged() })
     val expanded = cards.firstOrNull { it.key == expandedKey }
     BackHandlerCompat(enabled = expanded != null || selecting) {
         when {
@@ -265,6 +306,32 @@ fun TabGridScreen(state: BrowserState) {
             } else if (listMode && !selecting) {
                 LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     items(cards, key = { it.key }) { card ->
+                      val isDragged = dragKey == card.key
+                      val isTarget = dropTarget == card.key
+                      Box(
+                        Modifier
+                            .zIndex(if (isDragged) 1f else 0f)
+                            .onGloballyPositioned { bounds[card.key] = it.boundsInRoot() }
+                            .graphicsLayer {
+                                if (isDragged) { translationX = dragDelta.x; translationY = dragDelta.y; alpha = 0.9f }
+                            }
+                            .then(if (isTarget) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
+                            .then(if (card is Card.Single) Modifier.pointerInput(card.key) {
+                                detectDragGesturesAfterLongPressHeld(
+                                    onDragStart = { off ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        dragKey = card.key; dragDelta = Offset.Zero
+                                        dragPointer = (bounds[card.key]?.topLeft ?: Offset.Zero) + off
+                                    },
+                                    onDrag = { change, delta ->
+                                        change.consume()
+                                        dragDelta += delta; dragPointer += delta
+                                    },
+                                    onDragEnd = { dropListDraggedNow() },
+                                    onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
+                                )
+                            } else Modifier)
+                      ) {
                         when (card) {
                             is Card.Single -> SingleListCard(state, card.tab,
                                 onOpen = { openTab(state, card.tab) })
@@ -326,6 +393,7 @@ fun TabGridScreen(state: BrowserState) {
                                 }
                             }
                         }
+                      }
                     }
                 }
             } else {

@@ -1061,6 +1061,17 @@ class BrowserState(private val context: Context) {
         return tab
     }
 
+    /** Moves a tab to a new position in the strip, keeping the current tab selected. */
+    fun moveTab(tabId: Long, targetIndex: Int) {
+        val from = tabs.indexOfFirst { it.id == tabId }
+        if (from < 0) return
+        val currentId = tabs.getOrNull(currentTabIndex)?.id
+        val t = tabs.removeAt(from)
+        tabs.add(targetIndex.coerceIn(0, tabs.size), t)
+        currentTabIndex = tabs.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        persistSession()
+    }
+
     /** Creates a tab that belongs to the given manual group from the start and makes it current. */
     fun newTabInGroup(groupId: Long): Tab {
         val tab = newTab()
