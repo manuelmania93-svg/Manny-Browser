@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,9 +32,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +64,7 @@ import app.mannybrowser.R
 @Composable
 fun BrowserScreen(state: BrowserState) {
     var urlText by remember(state.currentTab?.id, state.currentTab?.url) { mutableStateOf(state.currentTab?.url.orEmpty()) }
+    var addressFocused by remember { mutableStateOf(false) }
     var findText by remember { mutableStateOf("") }
     val tab = state.currentTab
 
@@ -93,12 +93,20 @@ fun BrowserScreen(state: BrowserState) {
                     IconButton(onClick = { state.goHome() }) {
                         Icon(Icons.Filled.Home, contentDescription = "Home")
                     }
+                    // Unfocused the pill shows the address without the scheme, so it always leads
+                    // with the domain (a squeezed full URL used to render as just "ht"). On focus
+                    // the field swaps to the full URL for editing, Chrome-style.
                     AddressPill(
-                        value = urlText,
+                        value = if (addressFocused) urlText else tab?.url?.let { shortUrl(it) } ?: urlText,
                         onValueChange = { urlText = it },
                         imeAction = ImeAction.Go,
                         onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
-                        modifier = Modifier.weight(1f).doubleTapOpens { state.overlay = Overlay.ADDRESS },
+                        modifier = Modifier.weight(1f)
+                            .onFocusChanged { f ->
+                                if (f.isFocused && !addressFocused) urlText = state.currentTab?.url.orEmpty()
+                                addressFocused = f.isFocused
+                            }
+                            .doubleTapOpens { state.overlay = Overlay.ADDRESS },
                         secure = tab?.url?.startsWith("https://"),
                         onSecureClick = { state.siteInfoOpen = true }
                     )
@@ -113,18 +121,6 @@ fun BrowserScreen(state: BrowserState) {
                                 Icon(Icons.Filled.Download, contentDescription = null)
                             }
                         }
-                    }
-                    if (tab?.url != null) {
-                        val fav = state.isBookmarkedNow()
-                        IconButton(
-                            onClick = { state.toggleBookmark() },
-                            modifier = Modifier.semantics { contentDescription = if (fav) "Remove favorite" else "Add favorite" }
-                        ) {
-                            Icon(if (fav) Icons.Filled.Star else Icons.Filled.StarBorder, contentDescription = null)
-                        }
-                    }
-                    IconButton(onClick = { state.shareCurrent() }) {
-                        Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
                     }
                     IconButton(onClick = { state.showTabs() }, modifier = Modifier.semantics { contentDescription = "Tabs" }) {
                         Box(
@@ -247,6 +243,10 @@ fun BrowserScreen(state: BrowserState) {
 }
 
 /** Opens [onDouble] on two quick taps without consuming the events, so the text field still works. */
+/** Display form of a URL in the collapsed bar: scheme stripped so the domain leads. */
+private fun shortUrl(url: String): String =
+    url.removePrefix("https://").removePrefix("http://").ifBlank { url }
+
 private fun Modifier.doubleTapOpens(onDouble: () -> Unit): Modifier = this.pointerInput(Unit) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
