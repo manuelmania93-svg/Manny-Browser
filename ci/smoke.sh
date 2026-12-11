@@ -74,7 +74,8 @@ for language in en de; do
     # attempt fails the job.
     previous="evidence/instrumentation-$language.txt"
     for attempt in 1 2; do
-      retry=$(sed -nE 's/^[0-9]+\) ([A-Za-z0-9_]+)\(([A-Za-z0-9_.]+)\)$/\2#\1/p' "$previous" | sort -u | paste -sd, -)
+      retry=$( { sed -nE 's/^[0-9]+\) ([A-Za-z0-9_]+)\(([A-Za-z0-9_.]+)\)$/\2#\1/p' "$previous"; \
+                 sed -nE 's/^Error in ([A-Za-z0-9_]+)\(([A-Za-z0-9_.]+)\):$/\2#\1/p' "$previous"; } | sort -u | paste -sd, -)
       echo "retry attempt $attempt for failed methods: $retry" | tee -a "evidence/instrumentation-$language.txt"
       if [ -z "$retry" ]; then status=1; break; fi
       previous="evidence/instrumentation-$language-retry$attempt.txt"
@@ -84,6 +85,8 @@ for language in en de; do
     done
   fi
 done
-adb logcat -d > evidence/logcat.txt
+# Bounded like every other adb call above: an offline emulator here once
+# burned the whole job to its timeout (run 48722389595).
+timeout 120 adb logcat -d > evidence/logcat.txt || true
 
 exit "$status"
