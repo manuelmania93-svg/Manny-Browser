@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -73,6 +74,7 @@ fun BrowserScreen(state: BrowserState) {
     var urlMenuOpen by remember { mutableStateOf(false) }
     val addressFocusRequester = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
     var findText by remember { mutableStateOf("") }
     val tab = state.currentTab
 
@@ -84,6 +86,9 @@ fun BrowserScreen(state: BrowserState) {
             state.menuOpen -> state.menuOpen = false
             state.findBarOpen -> state.findBarOpen = false
             state.overlay != Overlay.NONE -> state.overlay = Overlay.NONE
+            // Back while editing the URL cancels the edit (Chrome-style) instead of
+            // navigating the page away - Delete in the double-tap menu focuses the field.
+            addressFocused -> focusManager.clearFocus()
             tab?.webView?.canGoBack() == true && tab.url != null -> tab.webView.goBack()
             tab?.url != null -> state.goHome()
             state.tabs.size > 1 -> state.closeTab(state.currentTabIndex)
