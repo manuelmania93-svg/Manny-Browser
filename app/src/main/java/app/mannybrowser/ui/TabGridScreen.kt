@@ -103,7 +103,8 @@ private sealed class Card(val key: String) {
  * Long-press-then-drag that survives real fingers. The library detectDragGesturesAfterLongPress
  * cancels when the finger drifts past touch slop DURING the long-press wait (injected CI touches
  * never drift, real ones do, so the emulator test passed while the drag never started on a phone).
- * Here the pointer is held (events consumed) while waiting, so only lifting the finger cancels.
+ * Here the wait uses a generous 48dp wobble window WITHOUT consuming events, so a normal
+ * scroll starting on a card is never blocked and a steady finger still grabs the card.
  */
 private suspend fun PointerInputScope.detectDragGesturesAfterLongPressHeld(
     onDragStart: (Offset) -> Unit,
@@ -115,6 +116,11 @@ private suspend fun PointerInputScope.detectDragGesturesAfterLongPressHeld(
     val cancelSlop = 48.dp.toPx() // forgiving: real fingers wobble while holding
     var moved = 0f
     var last = down.position
+    // While waiting for the long-press timeout NOTHING is consumed: the list/grid around the
+    // card must see the same moves so a scroll gesture starting on a card works immediately.
+    // (The old version consumed every move in this window and intermittently swallowed
+    // scrolls - the "overview freezes, can't scroll" report.) We cancel instead when the
+    // finger really travels, or when another handler (the scrollable) takes the stream.
     // awaitEachGesture's block already IS an AwaitPointerEventScope (restricted): call
     // awaitPointerEvent() directly; nesting awaitPointerEventScope{} is not allowed here.
     val cancelledEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -122,10 +128,10 @@ private suspend fun PointerInputScope.detectDragGesturesAfterLongPressHeld(
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull
             if (!change.pressed) return@withTimeoutOrNull
+            if (change.isConsumed) return@withTimeoutOrNull // scrollable took over: stand down
             moved += (change.position - last).getDistance()
             last = change.position
             if (moved > cancelSlop) return@withTimeoutOrNull // a real scroll: stop holding, the grid takes over
-            change.consume()
         }
     }
     if (cancelledEarly != null) return@awaitEachGesture
