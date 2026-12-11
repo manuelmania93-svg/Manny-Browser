@@ -179,7 +179,9 @@ fun BrowserScreen(state: BrowserState) {
                             ).padding(horizontal = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("${state.tabs.size}", style = MaterialTheme.typography.labelMedium,
+                            // Capped at 999 by user request; the box still grows with the digits.
+                            Text(if (state.tabs.size > 999) "999+" else "${state.tabs.size}",
+                                style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1, softWrap = false)
                         }
                     }
