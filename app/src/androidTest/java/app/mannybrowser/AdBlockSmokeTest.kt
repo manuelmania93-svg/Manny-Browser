@@ -185,10 +185,11 @@ class AdBlockSmokeTest {
             assertEquals("gestureless popup must not open a tab", "2", before)
             shot("40-popup-blocked")
 
+            // Tapped link window: no new tab anymore - the landing loads in the SAME tab.
             click("Open with gesture")
-            Thread.sleep(1500)
+            assertTrue("tapped link window must load in the same tab", visible("Popup landing", 15000))
             val countAfter = tabCount()
-            assertEquals("real tap must open the tab", "3", countAfter)
+            assertEquals("real tap must not open a new tab", "2", countAfter)
             shot("41-popup-gesture-allowed")
         } finally { shot("49-popup-final") }
     }

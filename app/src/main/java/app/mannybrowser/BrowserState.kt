@@ -71,6 +71,8 @@ class Tab(val id: Long, val webView: WebView) {
     @Volatile var strictVideoDismissed: Boolean = false
     /** Window opened by a tapped script (no link): its first request is held until the user answers the popup prompt. */
     @Volatile var heldPopup: Boolean = false
+    /** A tapped link window that must not become a tab: its first real page moves into the opener tab. */
+    @Volatile var sameTabSteal: Boolean = false
     @Volatile var heldUrl: String? = null
     var openerTabId: Long = -1L
 }
@@ -790,6 +792,29 @@ class BrowserState(private val context: Context) {
                         return EMPTY_RESPONSE
                     }
                 }
+                if (tab.sameTabSteal && request.isForMainFrame &&
+                    (request.url.scheme == "http" || request.url.scheme == "https")
+                ) {
+                    val u = request.url.toString()
+                    tab.sameTabSteal = false
+                    val isAd = adBlocker.shouldBlockNavigation(u) ||
+                        app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host) ||
+                        app.mannybrowser.adblock.PopupPolicy.isClickTrackerUrl(u)
+                    if (isAd) {
+                        mediaHandler.post { closePopupTab(tab) }
+                    } else {
+                        probeDownloadShell(tab, u) {
+                            // Not a download: the real window target loads in the tab that was tapped.
+                            mediaHandler.post {
+                                val opener = tabs.firstOrNull { it.id == tab.openerTabId }
+                                val idx = tabs.indexOfFirst { it.id == tab.id }
+                                if (idx >= 0) closeTab(idx)
+                                opener?.webView?.loadUrl(u)
+                            }
+                        }
+                    }
+                    return EMPTY_RESPONSE
+                }
                 if (expected != null && request.isForMainFrame &&
                     (request.url.scheme == "http" || request.url.scheme == "https")
                 ) {
@@ -944,23 +969,38 @@ class BrowserState(private val context: Context) {
                 view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message
             ): Boolean {
                 // Popup rule: a window the page forces open never becomes a new Manny tab.
-                // A real tap on a real link navigates THIS tab to the link target instead (Back
-                // returns to the page); every other forced window is suppressed as an ad.
+                // A real tap on a real link carries its target into THIS tab (the child shell
+                // probes the REAL window.open URL first - the tapped href can be a dummy).
+                // A tapped script window (button, overlay) asks first; the rest is suppressed.
+                var askUser = false
                 if (popupBlockEnabled && !isBlockerPaused(view.url)) {
                     val hit = view.hitTestResult
                     val onLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                         hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     val touchedRecently = System.currentTimeMillis() - lastTouch < 2000
-                    if (app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra, view.url)) {
-                        hit.extra?.let { view.loadUrl(it) }
-                    } else {
-                        onPopupBlocked()
+                    if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra, view.url)) {
+                        if (isUserGesture && touchedRecently && currentTab?.id == tab.id && !tab.isPopup && mayAskPopup()) {
+                            askUser = true
+                        } else {
+                            onPopupBlocked()
+                            return false
+                        }
                     }
-                    return false
                 }
-                // Popup blocking off (or paused on this site): legacy behavior, open a Manny tab.
                 val child = newTab()
                 child.isPopup = true
+                child.openerTabId = tab.id
+                if (askUser) {
+                    child.heldPopup = true
+                } else if (popupBlockEnabled && !isBlockerPaused(view.url)) {
+                    child.sameTabSteal = true
+                    child.expectedDomain = AdBlocker.registrableDomain(AdBlocker.hostOf(view.hitTestResult.extra))
+                }
+                // Held or stealing shells are carriers, not tabs to look at: stay on the opener.
+                if (child.heldPopup || child.sameTabSteal) {
+                    val openerIdx = tabs.indexOfFirst { it.id == tab.id }
+                    if (openerIdx >= 0) currentTabIndex = openerIdx
+                }
                 val transport = resultMsg.obj as WebView.WebViewTransport
                 transport.webView = child.webView
                 resultMsg.sendToTarget()
