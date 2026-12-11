@@ -308,7 +308,8 @@ fun TabGridScreen(state: BrowserState) {
                                     menuOpen = groupMenuFor == card.group.id,
                                     onMenu = { open -> groupMenuFor = if (open) card.group.id else null },
                                     onOpen = { expandedKey = card.key },
-                                    onTitleClick = { nameDialogFor = card.group.id }
+                                    onTitleClick = { nameDialogFor = card.group.id },
+                                    onAddTab = { state.newTabInGroup(card.group.id); state.overlay = Overlay.NONE }
                                 ) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.new_tab_in_group)) },
                                         onClick = { groupMenuFor = null; state.newTabInGroup(card.group.id); state.overlay = Overlay.NONE })
@@ -765,6 +766,10 @@ private fun ManualGroupCard(
             if (selecting) {
                 SelectBadge(checked, group.name)
             } else {
+                IconButton(onClick = onNewTabInGroup, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_tab_in_group),
+                        modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                }
                 Box {
                     IconButton(onClick = { onMenu(true) }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Filled.MoreVert,
@@ -887,6 +892,7 @@ private fun GroupListCard(
     members: List<Tab>, color: Color, title: String, site: String?, count: Int?, updatedAt: Long,
     menuOpen: Boolean, onMenu: (Boolean) -> Unit, onOpen: () -> Unit,
     onTitleClick: (() -> Unit)? = null,
+    onAddTab: (() -> Unit)? = null,
     menuItems: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
@@ -926,6 +932,12 @@ private fun GroupListCard(
                     }
                     Text(updatedLabel(updatedAt), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            if (onAddTab != null) {
+                IconButton(onClick = onAddTab, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_tab_in_group),
+                        modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
             Box {
