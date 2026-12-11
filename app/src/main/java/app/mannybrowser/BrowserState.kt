@@ -56,6 +56,9 @@ class Tab(val id: Long, val webView: WebView) {
     var isPopup: Boolean = false
     /** One-shot: a held redirect target the user chose to allow; skips the redirect checks once. */
     var allowOnceUrl: String? = null
+    /** Pull-to-refresh: set by the swipe container while a gesture reload is in flight;
+     *  fired (and cleared) when the reloaded page finishes so the spinner can hide. */
+    var refreshDoneListener: (() -> Unit)? = null
     /** Site of the link the user actually tapped to open this window; the first page must land there. */
     @Volatile var expectedDomain: String? = null
     /** A popup shell already probed and found to be a download; do not probe or close it twice. */
@@ -898,6 +901,7 @@ class BrowserState(private val context: Context) {
                 persistSession()
             }
             override fun onPageFinished(view: WebView, finishedUrl: String?) {
+                tab.refreshDoneListener?.let { tab.refreshDoneListener = null; it() }
                 tab.updatedAt = System.currentTimeMillis()
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
                 if (tab.isPopup && !tab.heldPopup) {

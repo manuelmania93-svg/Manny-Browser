@@ -149,12 +149,22 @@ fun BrowserScreen(state: BrowserState) {
                     androidx.compose.runtime.key(tab.id) {
                         AndroidView(
                             factory = { ctx ->
-                                tab.webView.apply {
-                                    (parent as? ViewGroup)?.removeView(this)
-                                    layoutParams = ViewGroup.LayoutParams(
+                                val wv = tab.webView
+                                (wv.parent as? ViewGroup)?.removeView(wv)
+                                // Pull-to-refresh: swipe down at scroll top reloads the page.
+                                // SwipeRefreshLayout only triggers when the WebView cannot
+                                // scroll up further, so normal page scrolling is untouched.
+                                androidx.swiperefreshlayout.widget.SwipeRefreshLayout(ctx).apply {
+                                    addView(wv, ViewGroup.LayoutParams(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
                                         ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
+                                    ))
+                                    setOnRefreshListener {
+                                        tab.refreshDoneListener = { isRefreshing = false }
+                                        wv.reload()
+                                        // Failsafe so a failed load never leaves the spinner stuck.
+                                        postDelayed({ isRefreshing = false }, 12000)
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxSize()
