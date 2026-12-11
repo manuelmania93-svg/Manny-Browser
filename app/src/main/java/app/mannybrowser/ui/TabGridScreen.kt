@@ -152,7 +152,8 @@ private suspend fun PointerInputScope.detectDragGesturesAfterLongPressHeld(
 @Composable
 fun TabGridScreen(state: BrowserState) {
     // Layout choice (list vs grid) persists across restarts.
-    val overviewPrefs = remember { androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("manny", android.content.Context.MODE_PRIVATE) }
+    val overviewContext = androidx.compose.ui.platform.LocalContext.current
+    val overviewPrefs = remember { overviewContext.getSharedPreferences("manny", android.content.Context.MODE_PRIVATE) }
     var listMode by remember { mutableStateOf(overviewPrefs.getBoolean("tab_overview_list", true)) }
     var query by remember { mutableStateOf("") }
     var selecting by remember { mutableStateOf(false) }
