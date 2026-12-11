@@ -1061,6 +1061,13 @@ class BrowserState(private val context: Context) {
         return tab
     }
 
+    /** Creates a tab that belongs to the given manual group from the start and makes it current. */
+    fun newTabInGroup(groupId: Long): Tab {
+        val tab = newTab()
+        addToGroup(groupId, listOf(tab.id))
+        return tab
+    }
+
     fun closeTab(index: Int) {
         val t = tabs.getOrNull(index) ?: return
         t.preview = null

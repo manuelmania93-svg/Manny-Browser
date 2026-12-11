@@ -258,6 +258,9 @@ fun TabGridScreen(state: BrowserState) {
                     onOpen = { tab ->
                         val index = state.tabs.indexOfFirst { it.id == tab.id }
                         if (index >= 0) { state.activateTab(index); state.overlay = Overlay.NONE }
+                    },
+                    onAddTab = (expanded as? Card.Manual)?.let { card ->
+                        { state.newTabInGroup(card.group.id); state.overlay = Overlay.NONE }
                     })
             } else if (listMode && !selecting) {
                 LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -307,6 +310,8 @@ fun TabGridScreen(state: BrowserState) {
                                     onOpen = { expandedKey = card.key },
                                     onTitleClick = { nameDialogFor = card.group.id }
                                 ) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.new_tab_in_group)) },
+                                        onClick = { groupMenuFor = null; state.newTabInGroup(card.group.id); state.overlay = Overlay.NONE })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.select_tabs)) },
                                         onClick = { groupMenuFor = null; selecting = true })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.edit_group_name)) },
@@ -388,6 +393,7 @@ fun TabGridScreen(state: BrowserState) {
                                 onCloseGroup = { state.closeGroup(card.group.id) },
                                 onDeleteGroup = { state.deleteGroup(card.group.id) },
                                 onSelectTabs = { selecting = true },
+                                onNewTabInGroup = { state.newTabInGroup(card.group.id); state.overlay = Overlay.NONE },
                                 onOpen = { expandedKey = card.key })
                         }
                       }
@@ -538,7 +544,8 @@ private fun ExpandedHeader(state: BrowserState, card: Card, onBack: () -> Unit) 
 @Composable
 private fun MemberGrid(
     state: BrowserState, members: List<Tab>, selecting: Boolean, selected: Set<Long>,
-    onUngroup: (Long) -> Unit, onSelect: (Long) -> Unit, onOpen: (Tab) -> Unit
+    onUngroup: (Long) -> Unit, onSelect: (Long) -> Unit, onOpen: (Tab) -> Unit,
+    onAddTab: (() -> Unit)? = null
 ) {
     val bounds = remember { mutableStateMapOf<Long, Rect>() }
     var dragId by remember { mutableStateOf<Long?>(null) }
@@ -585,6 +592,22 @@ private fun MemberGrid(
                     TabCard(state, tab, selecting, checked = tab.id in selected,
                         onToggleSelect = { onSelect(tab.id) }, onOpen = { onOpen(tab) },
                         onRemove = { onUngroup(tab.id) })
+                }
+            }
+            if (onAddTab != null && !selecting) {
+                item(key = "add-tab-in-group") {
+                    Column(
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                            .clickable(onClick = onAddTab)
+                            .padding(vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_tab_in_group),
+                            modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.new_tab_in_group),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
@@ -717,7 +740,7 @@ private fun ManualGroupCard(
     state: BrowserState, card: Card.Manual, selecting: Boolean, checked: Boolean,
     menuOpen: Boolean, onMenu: (Boolean) -> Unit, onToggleSelect: () -> Unit,
     onEditName: () -> Unit, onEditColor: () -> Unit, onCloseGroup: () -> Unit,
-    onDeleteGroup: () -> Unit, onSelectTabs: () -> Unit, onOpen: () -> Unit
+    onDeleteGroup: () -> Unit, onSelectTabs: () -> Unit, onNewTabInGroup: () -> Unit, onOpen: () -> Unit
 ) {
     val group = card.group
     val color = GroupColors[group.colorIndex % GroupColors.size]
@@ -749,6 +772,8 @@ private fun ManualGroupCard(
                             modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenu(false) }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.new_tab_in_group)) },
+                            onClick = { onMenu(false); onNewTabInGroup() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.select_tabs)) },
                             onClick = { onMenu(false); onSelectTabs() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.edit_group_name)) },

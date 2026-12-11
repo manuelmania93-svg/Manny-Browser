@@ -59,6 +59,7 @@
     <string name="toggle_layout">Switch grid or list</string>
     <string name="select_tabs">Select tabs</string>
     <string name="new_tab_group">New tab group</string>
+    <string name="new_tab_in_group">New tab in group</string>
     <string name="close_group">Close group</string>
     <string name="delete_group">Delete group</string>
     <string name="rename_group">Rename</string>

@@ -59,6 +59,7 @@
     <string name="toggle_layout">Raster oder Liste wechseln</string>
     <string name="select_tabs">Tabs auswählen</string>
     <string name="new_tab_group">Neue Tabgruppe</string>
+    <string name="new_tab_in_group">Neuer Tab in Gruppe</string>
     <string name="close_group">Gruppe schließen</string>
     <string name="delete_group">Gruppe löschen</string>
     <string name="rename_group">Umbenennen</string>
