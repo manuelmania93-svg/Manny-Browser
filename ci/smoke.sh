@@ -64,7 +64,7 @@ run_until_complete() {
 result_ok() { grep -q 'OK (' "$1" && ! grep -q 'FAILURES\|INSTRUMENTATION_FAILED\|Process crashed' "$1"; }
 
 status=0
-for language in en de; do
+for language in ${SMOKE_LOCALES:-en de}; do
   run_until_complete "$language" "evidence/instrumentation-$language.txt" || status=1
   if ! result_ok "evidence/instrumentation-$language.txt"; then
     # Emulator input races flake individual methods at DIFFERENT steps run to

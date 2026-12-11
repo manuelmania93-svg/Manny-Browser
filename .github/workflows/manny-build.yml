@@ -57,6 +57,15 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # One emulator per locale: a single ~18-min two-locale session kept dying
+    # mid-run under sustained video/GC load (runs 48765546129 x3). Halving the
+    # session length per emulator keeps each boot in its stable window.
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [en, de]
+    env:
+      SMOKE_LOCALES: ${{ matrix.locale }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -79,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: manny-runtime-evidence
+          name: manny-runtime-evidence-${{ matrix.locale }}
           path: evidence/
 
   publish:
