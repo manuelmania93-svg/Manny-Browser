@@ -996,8 +996,12 @@ class BrowserState(private val context: Context) {
                     child.sameTabSteal = true
                     child.expectedDomain = AdBlocker.registrableDomain(AdBlocker.hostOf(view.hitTestResult.extra))
                 }
-                // Held or stealing shells are carriers, not tabs to look at: stay on the opener.
-                if (child.heldPopup || child.sameTabSteal) {
+                // Held shells are carriers, not tabs to look at: stay on the opener.
+                // Steal shells stay ATTACHED (active) until their first request is classified:
+                // a hidden WebView that gets its main frame aborted and is destroyed seconds
+                // later destabilized the CI emulator 4 runs in a row (control with visible
+                // shells was green); the brief badge flicker is the price of a clean lifecycle.
+                if (child.heldPopup) {
                     val openerIdx = tabs.indexOfFirst { it.id == tab.id }
                     if (openerIdx >= 0) currentTabIndex = openerIdx
                 }
