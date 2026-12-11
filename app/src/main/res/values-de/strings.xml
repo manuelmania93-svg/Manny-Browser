@@ -10,6 +10,8 @@
     <string name="cancel">Abbrechen</string>
     <string name="save">Speichern</string>
     <string name="delete">Löschen</string>
+    <string name="copy_url">URL kopieren</string>
+    <string name="search_in_google">In Google suchen</string>
     <string name="remove_favorite">Favorit entfernen?</string>
     <string name="site_icon">Seitensymbol</string>
     <string name="add_bookmark">Seite merken</string>

@@ -17,7 +17,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,6 +39,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -65,6 +70,9 @@ import app.mannybrowser.R
 fun BrowserScreen(state: BrowserState) {
     var urlText by remember(state.currentTab?.id, state.currentTab?.url) { mutableStateOf(state.currentTab?.url.orEmpty()) }
     var addressFocused by remember { mutableStateOf(false) }
+    var urlMenuOpen by remember { mutableStateOf(false) }
+    val addressFocusRequester = remember { FocusRequester() }
+    val clipboard = LocalClipboardManager.current
     var findText by remember { mutableStateOf("") }
     val tab = state.currentTab
 
@@ -95,21 +103,44 @@ fun BrowserScreen(state: BrowserState) {
                     }
                     // Unfocused the pill shows the address without the scheme, so it always leads
                     // with the domain (a squeezed full URL used to render as just "ht"). On focus
-                    // the field swaps to the full URL for editing, Chrome-style.
-                    AddressPill(
-                        value = if (addressFocused) urlText else tab?.url?.let { shortUrl(it) } ?: urlText,
-                        onValueChange = { urlText = it },
-                        imeAction = ImeAction.Go,
-                        onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
-                        modifier = Modifier.weight(1f)
-                            .onFocusChanged { f ->
-                                if (f.isFocused && !addressFocused) urlText = state.currentTab?.url.orEmpty()
-                                addressFocused = f.isFocused
-                            }
-                            .doubleTapOpens { state.overlay = Overlay.ADDRESS },
-                        secure = tab?.url?.startsWith("https://"),
-                        onSecureClick = { state.siteInfoOpen = true }
-                    )
+                    // the field swaps to the full URL for editing, Chrome-style. Double-tap opens
+                    // a small menu: Copy URL / Delete (clears the field) / Search in Google.
+                    Box(Modifier.weight(1f)) {
+                        AddressPill(
+                            value = if (addressFocused) urlText else tab?.url?.let { shortUrl(it) } ?: urlText,
+                            onValueChange = { urlText = it },
+                            imeAction = ImeAction.Go,
+                            onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
+                            modifier = Modifier.fillMaxWidth()
+                                .focusRequester(addressFocusRequester)
+                                .onFocusChanged { f ->
+                                    if (f.isFocused && !addressFocused && urlText.isNotBlank()) urlText = state.currentTab?.url.orEmpty()
+                                    addressFocused = f.isFocused
+                                }
+                                .doubleTapOpens { urlMenuOpen = true },
+                            secure = tab?.url?.startsWith("https://"),
+                            onSecureClick = { state.siteInfoOpen = true }
+                        )
+                        DropdownMenu(expanded = urlMenuOpen, onDismissRequest = { urlMenuOpen = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.copy_url)) },
+                                onClick = {
+                                    urlMenuOpen = false
+                                    state.currentTab?.url?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) }
+                                })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.delete)) },
+                                onClick = {
+                                    urlMenuOpen = false
+                                    urlText = ""
+                                    addressFocusRequester.requestFocus()
+                                })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.search_in_google)) },
+                                onClick = {
+                                    urlMenuOpen = false
+                                    val q = urlText.ifBlank { state.currentTab?.url.orEmpty() }
+                                    if (q.isNotBlank()) state.navigate("https://www.google.com/search?q=" + android.net.Uri.encode(q))
+                                })
+                        }
+                    }
                     if (tab != null && tab.foundMedia.isNotEmpty()) {
                         IconButton(
                             onClick = { state.mediaSheetOpen = true },
