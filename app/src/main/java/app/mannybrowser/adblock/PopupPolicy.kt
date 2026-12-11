@@ -81,6 +81,19 @@ object PopupPolicy {
         return !isRedirectHost(host)
     }
 
+    /**
+     * A tap-driven cross-site navigation is only trusted when the tap actually landed on a link
+     * that points at the target's site. Taps anywhere else (fake play buttons, transparent overlays)
+     * that make the tab navigate cross-site are click hijacks.
+     */
+    fun tapMatchesTarget(tappedUrl: String?, targetUrl: String?): Boolean {
+        val tappedHost = AdBlocker.hostOf(tappedUrl) ?: return false
+        val targetHost = AdBlocker.hostOf(targetUrl) ?: return false
+        val tappedReg = AdBlocker.registrableDomain(tappedHost) ?: return false
+        val targetReg = AdBlocker.registrableDomain(targetHost) ?: return false
+        return tappedReg == targetReg
+    }
+
     /** A request for a script file by its path (.js / .mjs), ignoring the query. */
     fun isScriptFile(url: String): Boolean {
         val path = url.substringBefore('?').substringBefore('#').lowercase()

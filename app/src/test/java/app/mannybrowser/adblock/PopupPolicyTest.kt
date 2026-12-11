@@ -70,5 +70,14 @@ class DownloadResponseTest {
         assertFalse(PopupPolicy.isDownloadResponse(null, "video/mp4"))
         assertFalse(PopupPolicy.isDownloadResponse(null, null))
     }
-}
 
+    @Test fun tapMustMatchNavigationTarget() {
+        assertTrue(PopupPolicy.tapMatchesTarget("https://www.b.example/x", "https://b.example/y"))
+        assertTrue(PopupPolicy.tapMatchesTarget("https://a.b.example/x", "https://c.b.example/y"))
+        assertFalse(PopupPolicy.tapMatchesTarget(null, "https://ads.example/"))
+        assertFalse(PopupPolicy.tapMatchesTarget("#", "https://ads.example/"))
+        assertFalse(PopupPolicy.tapMatchesTarget("javascript:void(0)", "https://ads.example/"))
+        assertFalse(PopupPolicy.tapMatchesTarget("https://a.example/x", "https://ads.example/"))
+        assertFalse(PopupPolicy.tapMatchesTarget("https://a.example/x", null))
+    }
+}

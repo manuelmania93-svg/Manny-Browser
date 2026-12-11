@@ -857,8 +857,22 @@ class BrowserState(private val context: Context) {
                         if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else onPopupBlocked()
                         return true
                     }
-                    // Script-driven cross-site jump with no tap anywhere near it: auto-redirect ad.
                     val from = pageUrlCache
+                    // Click hijack: a tap drove this, but the tap was not on a link pointing at the
+                    // target (fake play buttons, transparent overlays, then location.href). Server 302
+                    // hops are excluded on purpose: they carry OAuth and search-result redirects.
+                    if (from != null && !request.isRedirect && (request.hasGesture() || touchedRecently) &&
+                        AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "") &&
+                        !app.mannybrowser.adblock.PopupPolicy.tapMatchesTarget(view.hitTestResult?.extra, target)
+                    ) {
+                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else {
+                            // Hold it and let the user decide (Allow once / Keep blocked).
+                            val h = AdBlocker.hostOf(target) ?: target
+                            mediaHandler.post { pendingRedirect = PendingRedirect(tab.id, target, h) }
+                        }
+                        return true
+                    }
+                    // Script-driven cross-site jump with no tap anywhere near it: auto-redirect ad.
                     if (from != null && (tab.isPopup || !request.isRedirect) && !request.hasGesture() && !touchedRecently &&
                         AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "")
                     ) {
@@ -929,36 +943,24 @@ class BrowserState(private val context: Context) {
             override fun onCreateWindow(
                 view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message
             ): Boolean {
-                // Popup rule: windows without a user gesture are ads - swallow them.
-                // Real taps (links, buttons) open in a normal Manny tab.
-                var askUser = false
+                // Popup rule: a window the page forces open never becomes a new Manny tab.
+                // A real tap on a real link navigates THIS tab to the link target instead (Back
+                // returns to the page); every other forced window is suppressed as an ad.
                 if (popupBlockEnabled && !isBlockerPaused(view.url)) {
                     val hit = view.hitTestResult
                     val onLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                         hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     val touchedRecently = System.currentTimeMillis() - lastTouch < 2000
-                    if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra, view.url)) {
-                        // A tap with a script-opened window: ask the user instead of silently dropping it.
-                        if (isUserGesture && touchedRecently && currentTab?.id == tab.id && !tab.isPopup && mayAskPopup()) {
-                            askUser = true
-                        } else {
-                            onPopupBlocked()
-                            return false
-                        }
+                    if (app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra, view.url)) {
+                        hit.extra?.let { view.loadUrl(it) }
+                    } else {
+                        onPopupBlocked()
                     }
+                    return false
                 }
-                val openerIdx = tabs.indexOfFirst { it.id == tab.id }
+                // Popup blocking off (or paused on this site): legacy behavior, open a Manny tab.
                 val child = newTab()
                 child.isPopup = true
-                if (askUser) {
-                    child.heldPopup = true
-                    child.openerTabId = tab.id
-                    // Stay on the page the user is on; the new window waits for the answer.
-                    if (openerIdx >= 0) currentTabIndex = tabs.indexOfFirst { it.id == tab.id }
-                }
-                if (popupBlockEnabled && !isBlockerPaused(view.url)) {
-                    child.expectedDomain = AdBlocker.registrableDomain(AdBlocker.hostOf(view.hitTestResult.extra))
-                }
                 val transport = resultMsg.obj as WebView.WebViewTransport
                 transport.webView = child.webView
                 resultMsg.sendToTarget()
