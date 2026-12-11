@@ -290,10 +290,15 @@ class BrowserSmokeTest {
             device.pressBack()
             if (!visible("Media fixture")) device.pressBack()
             assertTrue("Back did not return to the page", visible("Media fixture"))
+            // Double tap opens the URL menu (Copy URL / Delete / Search in Google); the old
+            // full-screen address view is gone with the widened bar.
             val field = device.findObject(By.clazz("android.widget.EditText"))
             val c = field.visibleCenter; device.click(c.x, c.y); device.click(c.x, c.y)
-            assertTrue("Address view did not open on double tap", device.wait(Until.hasObject(By.desc("Address view")), 5000))
-            shot("70-address-view")
+            assertTrue("double-tap menu did not open", visible(str(R.string.copy_url), 5000))
+            assertTrue("search entry missing", visible(str(R.string.search_in_google), 3000))
+            shot("70-address-double-tap-menu")
+            click(str(R.string.delete))
+            assertTrue("Delete must clear the field", device.wait(Until.hasObject(By.clazz("android.widget.EditText").text("")), 5000))
             device.pressBack()
             if (!visible("Media fixture")) device.pressBack()
             assertTrue("Back did not return to the page", visible("Media fixture"))
