@@ -173,12 +173,14 @@ fun BrowserScreen(state: BrowserState) {
                     }
                     IconButton(onClick = { state.showTabs() }, modifier = Modifier.semantics { contentDescription = "Tabs" }) {
                         Box(
-                            Modifier.size(26.dp).border(
+                            // Grows with the digit count: real counts up to 9999+ stay readable.
+                            Modifier.height(26.dp).widthIn(min = 26.dp).border(
                                 2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(7.dp)
-                            ),
+                            ).padding(horizontal = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("${state.tabs.size}", style = MaterialTheme.typography.labelMedium)
+                            Text("${state.tabs.size}", style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1, softWrap = false)
                         }
                     }
                     IconButton(onClick = { state.overlay = Overlay.NONE; state.menuOpen = true }) {
