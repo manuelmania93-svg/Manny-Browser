@@ -102,7 +102,10 @@ fun BrowserScreen(state: BrowserState) {
     // Leaving the tab overview (any path: open tab, new tab, Back) resumes the WebViews
     // showTabs() paused. onResume on an unpaused WebView is a no-op.
     LaunchedEffect(state.overlay) {
-        if (state.overlay != Overlay.TABS) state.tabs.forEach { it.webView.onResume() }
+        if (state.overlay != Overlay.TABS) {
+            state.tabs.forEach { it.webView.onResume() }
+            android.webkit.WebView.resumeTimers()
+        }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

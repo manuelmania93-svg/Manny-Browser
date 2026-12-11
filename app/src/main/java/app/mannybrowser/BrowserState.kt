@@ -49,6 +49,8 @@ class Tab(val id: Long, val webView: WebView) {
     var favicon by mutableStateOf<Bitmap?>(null)
     /** Last time this tab loaded content; shown as the group's "updated" line in the tab overview. */
     var updatedAt by mutableStateOf(System.currentTimeMillis())
+    /** Load start time while a page load is in flight, 0 when idle. Used to find stuck loads. */
+    var loadingSince by mutableStateOf(0L)
     /** Media found on the current page (network sniffer + page scan); cleared when a new page starts. */
     val foundMedia = mutableStateListOf<app.mannybrowser.media.FoundMedia>()
     /** Opened via window.open / target=_blank. Auto-closed when its load is ad-blocked or it stays
@@ -750,7 +752,21 @@ class BrowserState(private val context: Context) {
         // overview is open; BrowserScreen resumes them when any other overlay/state returns.
         // onPause does not stop JS timers (pauseTimers is global) - noted limitation.
         val cur = currentTab
-        tabs.forEach { if (it != cur) it.webView.onPause() }
+        val now = System.currentTimeMillis()
+        tabs.forEach {
+            if (it != cur) {
+                it.webView.onPause()
+                // User-approved: a background tab whose load has been stuck for over a minute
+                // gets its load aborted (half-loaded page discarded) so it stops churning.
+                if (it.loadingSince > 0 && now - it.loadingSince > 60_000) {
+                    it.webView.stopLoading()
+                    it.loadingSince = 0
+                }
+            }
+        }
+        // Global JS-timer freeze while the overview is open (the current tab is covered anyway);
+        // BrowserScreen resumes timers when the overview closes.
+        WebView.pauseTimers()
         overlay = Overlay.TABS
     }
 
@@ -936,6 +952,7 @@ class BrowserState(private val context: Context) {
             }
             override fun onPageStarted(view: WebView, startedUrl: String?, favicon: Bitmap?) {
                 pageStartedAt = System.currentTimeMillis()
+                tab.loadingSince = pageStartedAt
                 dialogCount = 0
                 tab.foundMedia.clear()
                 // A reload of the same URL keeps the strict-video state: the strict toggle itself
@@ -963,6 +980,7 @@ class BrowserState(private val context: Context) {
                 persistSession()
             }
             override fun onPageFinished(view: WebView, finishedUrl: String?) {
+                tab.loadingSince = 0
                 tab.refreshDoneListener?.let { tab.refreshDoneListener = null; it() }
                 tab.updatedAt = System.currentTimeMillis()
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
