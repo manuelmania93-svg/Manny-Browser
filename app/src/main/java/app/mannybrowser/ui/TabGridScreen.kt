@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -83,6 +88,10 @@ val GroupColors = listOf(
     Color(0xFFD35400), Color(0xFFC0392B), Color(0xFF2C3E50)
 )
 
+/** Non-snapshot holder for a container's viewport rect: written from layout callbacks,
+ * read only from drag callbacks, so it must NOT invalidate composition. */
+private class ViewportHolder { var rect: Rect? = null }
+
 /** One card in the tab overview: a single tab, an automatic same-site group, or a manual group. */
 private sealed class Card(val key: String) {
     class Single(val tab: Tab) : Card("tab:${tab.id}")
@@ -149,6 +158,12 @@ fun TabGridScreen(state: BrowserState) {
     var createDialogFor by remember { mutableStateOf<List<Long>?>(null) }
     var createInitial by remember { mutableStateOf("") }
     val bounds = remember { mutableStateMapOf<String, Rect>() }
+    val overviewListState = rememberLazyListState()
+    val overviewGridState = rememberLazyGridState()
+    val dragScrollScope = rememberCoroutineScope()
+    val listViewport = remember { ViewportHolder() }
+    val gridViewport = remember { ViewportHolder() }
+    val dragEdgePx = with(LocalDensity.current) { 48.dp.toPx() }
     val haptics = LocalHapticFeedback.current
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
@@ -240,6 +255,18 @@ fun TabGridScreen(state: BrowserState) {
         }
     }
 
+    // Auto-scroll the container while a dragged card nears its top/bottom edge, so long
+    // lists stay reachable during a drag. Velocity scales with how deep the finger is in the zone.
+    fun autoScrollDrag(viewport: ViewportHolder, scroll: (Float) -> Unit) {
+        val r = viewport.rect ?: return
+        val dy = when {
+            dragPointer.y > r.bottom - dragEdgePx -> ((dragPointer.y - (r.bottom - dragEdgePx)) / dragEdgePx).coerceIn(0f, 1f) * 26f
+            dragPointer.y < r.top + dragEdgePx -> -(((r.top + dragEdgePx) - dragPointer.y) / dragEdgePx).coerceIn(0f, 1f) * 26f
+            else -> 0f
+        }
+        if (dy != 0f) scroll(dy)
+    }
+
     // pointerInput blocks outlive recompositions: they must call the newest dropDragged, not the first one they captured.
     val dropDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropDragged() })
     val dropListDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropListDragged() })
@@ -304,8 +331,9 @@ fun TabGridScreen(state: BrowserState) {
                         { state.newTabInGroup(card.group.id); state.overlay = Overlay.NONE }
                     })
             } else if (listMode && !selecting) {
-                LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    items(cards, key = { it.key }) { card ->
+                LazyColumn(state = overviewListState, modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                    .onGloballyPositioned { listViewport.rect = it.boundsInRoot() }) {
+                    items(cards, key = { it.key }, contentType = { it.javaClass }) { card ->
                       val isDragged = dragKey == card.key
                       val isTarget = dropTarget == card.key
                       Box(
@@ -326,6 +354,7 @@ fun TabGridScreen(state: BrowserState) {
                                     onDrag = { change, delta ->
                                         change.consume()
                                         dragDelta += delta; dragPointer += delta
+                                        autoScrollDrag(listViewport) { dy -> dragScrollScope.launch { overviewListState.scrollBy(dy) } }
                                     },
                                     onDragEnd = { dropListDraggedNow() },
                                     onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
@@ -399,11 +428,13 @@ fun TabGridScreen(state: BrowserState) {
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    modifier = Modifier.weight(1f).padding(12.dp),
+                    state = overviewGridState,
+                    modifier = Modifier.weight(1f).padding(12.dp)
+                        .onGloballyPositioned { gridViewport.rect = it.boundsInRoot() },
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(cards, key = { it.key }) { card ->
+                    items(cards, key = { it.key }, contentType = { it.javaClass }) { card ->
                       val isDragged = dragKey == card.key
                       val isTarget = dropTarget == card.key
                       Box(
@@ -424,6 +455,7 @@ fun TabGridScreen(state: BrowserState) {
                                     onDrag = { change, delta ->
                                         change.consume()
                                         dragDelta += delta; dragPointer += delta
+                                        autoScrollDrag(gridViewport) { dy -> dragScrollScope.launch { overviewGridState.scrollBy(dy) } }
                                     },
                                     onDragEnd = { dropDraggedNow() },
                                     onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
@@ -622,10 +654,16 @@ private fun MemberGrid(
     var dragPointer by remember { mutableStateOf(Offset.Zero) }
     var stripBounds by remember { mutableStateOf<Rect?>(null) }
     val overStrip = dragId != null && stripBounds?.contains(dragPointer) == true
+    val memberGridState = rememberLazyGridState()
+    val dragScrollScope = rememberCoroutineScope()
+    val viewport = remember { ViewportHolder() }
+    val dragEdgePx = with(LocalDensity.current) { 48.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize().padding(12.dp),
+            state = memberGridState,
+            modifier = Modifier.fillMaxSize().padding(12.dp)
+                .onGloballyPositioned { viewport.rect = it.boundsInRoot() },
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -647,6 +685,14 @@ private fun MemberGrid(
                                 onDrag = { change, delta ->
                                     change.consume()
                                     dragDelta += delta; dragPointer += delta
+                                    viewport.rect?.let { r ->
+                                        val dy = when {
+                                            dragPointer.y > r.bottom - dragEdgePx -> ((dragPointer.y - (r.bottom - dragEdgePx)) / dragEdgePx).coerceIn(0f, 1f) * 26f
+                                            dragPointer.y < r.top + dragEdgePx -> -(((r.top + dragEdgePx) - dragPointer.y) / dragEdgePx).coerceIn(0f, 1f) * 26f
+                                            else -> 0f
+                                        }
+                                        if (dy != 0f) dragScrollScope.launch { memberGridState.scrollBy(dy) }
+                                    }
                                 },
                                 onDragEnd = {
                                     val id = dragId
