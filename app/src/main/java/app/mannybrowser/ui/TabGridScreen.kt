@@ -354,7 +354,7 @@ fun TabGridScreen(state: BrowserState) {
                                     onDrag = { change, delta ->
                                         change.consume()
                                         dragDelta += delta; dragPointer += delta
-                                        autoScrollDrag(listViewport) { dy -> dragScrollScope.launch { overviewListState.scrollBy(dy) } }
+                                        autoScrollDrag(listViewport) { dy -> dragScrollScope.launch { overviewListState.scroll { scrollBy(dy) } } }
                                     },
                                     onDragEnd = { dropListDraggedNow() },
                                     onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
@@ -455,7 +455,7 @@ fun TabGridScreen(state: BrowserState) {
                                     onDrag = { change, delta ->
                                         change.consume()
                                         dragDelta += delta; dragPointer += delta
-                                        autoScrollDrag(gridViewport) { dy -> dragScrollScope.launch { overviewGridState.scrollBy(dy) } }
+                                        autoScrollDrag(gridViewport) { dy -> dragScrollScope.launch { overviewGridState.scroll { scrollBy(dy) } } }
                                     },
                                     onDragEnd = { dropDraggedNow() },
                                     onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
@@ -691,7 +691,7 @@ private fun MemberGrid(
                                             dragPointer.y < r.top + dragEdgePx -> -(((r.top + dragEdgePx) - dragPointer.y) / dragEdgePx).coerceIn(0f, 1f) * 26f
                                             else -> 0f
                                         }
-                                        if (dy != 0f) dragScrollScope.launch { memberGridState.scrollBy(dy) }
+                                        if (dy != 0f) dragScrollScope.launch { memberGridState.scroll { scrollBy(dy) } }
                                     }
                                 },
                                 onDragEnd = {
