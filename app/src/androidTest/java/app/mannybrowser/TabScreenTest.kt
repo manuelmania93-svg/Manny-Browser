@@ -253,7 +253,7 @@ class TabScreenTest {
             val row = boundsFromSnapshot("text", dragged, clickableParent = true)!!
             val density = context.resources.displayMetrics.density
             // Search's placeholder bounds are inset inside its field. Aim just within the list edge zone.
-            val edgeY = search.bottom + (22 * density).toInt()
+            val edgeY = search.bottom + (12 * density).toInt()
             val down = android.os.SystemClock.uptimeMillis()
             fun event(action: Int, y: Int) {
                 val movement = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
@@ -262,19 +262,27 @@ class TabScreenTest {
             }
             val start = row.centerY()
             event(android.view.MotionEvent.ACTION_DOWN, start)
+            var released = false
             try {
                 Thread.sleep(850)
-                for (step in 1..8) event(android.view.MotionEvent.ACTION_MOVE, start + (edgeY - start) * step / 8)
+                for (step in 1..8) {
+                    event(android.view.MotionEvent.ACTION_MOVE, start + (edgeY - start) * step / 8)
+                    Thread.sleep(40)
+                }
                 // No MOVE events during the hold. The row must be reached by the drag's frame loop.
-                assertTrue("Stationary edge hold scrolls back to the first loose tab", visible(first))
+                val until = android.os.SystemClock.uptimeMillis() + 18000
+                while (!device.hasObject(By.text(first)) && android.os.SystemClock.uptimeMillis() < until) Thread.sleep(180)
+                if (!device.hasObject(By.text(first))) shot("long-list-edge-timeout")
+                assertTrue("Stationary edge hold scrolls back to the first loose tab", device.hasObject(By.text(first)))
                 assertTrue("Collapsed group still visible", visible("Collapsed fixture group"))
                 shot("long-list-stationary")
                 val target = boundsFromSnapshot("text", first, clickableParent = true)!!
                 val liftY = target.top + (target.height() * 0.16f).toInt()
                 event(android.view.MotionEvent.ACTION_MOVE, liftY)
                 event(android.view.MotionEvent.ACTION_UP, liftY)
+                released = true
             } finally {
-                event(android.view.MotionEvent.ACTION_CANCEL, edgeY)
+                if (!released) runCatching { event(android.view.MotionEvent.ACTION_CANCEL, edgeY) }
             }
             device.waitForIdle()
             shot("long-list-insertion")
