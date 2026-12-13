@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.launch
@@ -57,6 +62,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -67,14 +73,17 @@ import androidx.compose.ui.zIndex
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.mannybrowser.BrowserState
 import app.mannybrowser.Overlay
@@ -91,6 +100,19 @@ val GroupColors = listOf(
 /** Non-snapshot holder for a container's viewport rect: written from layout callbacks,
  * read only from drag callbacks, so it must NOT invalidate composition. */
 private class ViewportHolder { var rect: Rect? = null }
+
+private data class ListDrag(val key: String, val grabY: Float, val title: String)
+private data class ListHit(val key: String, val fraction: Float)
+
+/** A list-local hit against the most recent layout, never a retained offscreen rect. */
+private fun listHit(layout: LazyListLayoutInfo, point: Offset, exclude: String? = null): ListHit? {
+    if (point.x < 0f || point.x >= layout.viewportSize.width ||
+        point.y < layout.viewportStartOffset || point.y >= layout.viewportEndOffset) return null
+    val row = layout.visibleItemsInfo.firstOrNull {
+        it.key != exclude && it.size > 0 && point.y >= it.offset && point.y < it.offset + it.size
+    } ?: return null
+    return ListHit(row.key as? String ?: return null, (point.y - row.offset) / row.size)
+}
 
 /** One card in the tab overview: a single tab, an automatic same-site group, or a manual group. */
 private sealed class Card(val key: String) {
@@ -170,7 +192,8 @@ fun TabGridScreen(state: BrowserState) {
     val overviewListState = rememberLazyListState()
     val overviewGridState = rememberLazyGridState()
     val dragScrollScope = rememberCoroutineScope()
-    val listViewport = remember { ViewportHolder() }
+    var listDrag by remember { mutableStateOf<ListDrag?>(null) }
+    var listPointer by remember { mutableStateOf(Offset.Zero) }
     val gridViewport = remember { ViewportHolder() }
     val dragEdgePx = with(LocalDensity.current) { 48.dp.toPx() }
     val haptics = LocalHapticFeedback.current
@@ -226,12 +249,8 @@ fun TabGridScreen(state: BrowserState) {
 
     /** List mode drop: onto a manual group adds to it; onto a tab's middle groups them;
      * onto a tab's top/bottom edge reorders; an auto group accepts reorder next to it. */
-    fun dropListDragged() {
-        val dk = dragKey
-        val pointer = dragPointer
-        val target = dropTarget
-        dragKey = null; dragDelta = Offset.Zero
-        if (dk == null) return
+    fun dropListDragged(dk: String, hit: ListHit?) {
+        val target = hit?.key
         val dragged = cards.firstOrNull { it.key == dk } as? Card.Single ?: return
         val draggedId = dragged.tab.id
         fun moveNear(anchorId: Long, before: Boolean) {
@@ -247,8 +266,7 @@ fun TabGridScreen(state: BrowserState) {
             is Card.Manual -> state.addToGroup(dest.group.id, listOf(draggedId))
             is Card.AutoGroup -> moveNear(dest.tabIds.first(), before = true)
             is Card.Single -> {
-                val b = bounds[dest.key]
-                val frac = if (b != null && b.height > 0f) (pointer.y - b.top) / b.height else 0.5f
+                val frac = hit?.fraction ?: return
                 if (frac < 0.30f) moveNear(dest.tab.id, before = true)
                 else if (frac > 0.70f) moveNear(dest.tab.id, before = false)
                 else {
@@ -278,7 +296,29 @@ fun TabGridScreen(state: BrowserState) {
 
     // pointerInput blocks outlive recompositions: they must call the newest dropDragged, not the first one they captured.
     val dropDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropDragged() })
-    val dropListDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropListDragged() })
+    val dropListDraggedNow by androidx.compose.runtime.rememberUpdatedState<(String, ListHit?) -> Unit>({ key, hit -> dropListDragged(key, hit) })
+    val listCardsNow by androidx.compose.runtime.rememberUpdatedState(cards)
+    LaunchedEffect(listDrag?.key, dragEdgePx) {
+        if (listDrag == null) return@LaunchedEffect
+        var lastFrame = 0L
+        while (listDrag != null) {
+            val frame = withFrameNanos { it }
+            val deltaMs = if (lastFrame == 0L) 16f else ((frame - lastFrame) / 1_000_000f).coerceIn(0f, 32f)
+            lastFrame = frame
+            val layout = overviewListState.layoutInfo
+            val pointer = listPointer
+            if (pointer.x < 0f || pointer.x >= layout.viewportSize.width) continue
+            val y = pointer.y
+            val top = layout.viewportStartOffset.toFloat()
+            val bottom = layout.viewportEndOffset.toFloat()
+            // Small overshoot over the pinned bar may still scroll; the bar is never a drop target.
+            if (y < top - dragEdgePx || y >= bottom + dragEdgePx) continue
+            val edge = dragEdgePx.coerceAtMost((bottom - top) / 2f).coerceAtLeast(1f)
+            val strength = if (y < top + edge) -((top + edge - y) / edge).coerceIn(0f, 1f)
+                else if (y > bottom - edge) ((y - bottom + edge) / edge).coerceIn(0f, 1f) else 0f
+            if (strength != 0f) overviewListState.scroll { scrollBy(strength * edge * deltaMs / 36f) }
+        }
+    }
     val expanded = cards.firstOrNull { it.key == expandedKey }
     BackHandlerCompat(enabled = expanded != null || selecting) {
         when {
@@ -343,35 +383,48 @@ fun TabGridScreen(state: BrowserState) {
                         { state.newTabInGroup(card.group.id); state.overlay = Overlay.NONE }
                     })
             } else if (listMode && !selecting) {
-                LazyColumn(state = overviewListState, modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
-                    .onGloballyPositioned { listViewport.rect = it.boundsInRoot() }) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clipToBounds()
+                    .pointerInput(overviewListState) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val start = listHit(overviewListState.layoutInfo, down.position) ?: return@awaitEachGesture
+                            val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                            val hit = listHit(overviewListState.layoutInfo, held.position) ?: return@awaitEachGesture
+                            if (hit.key != start.key) return@awaitEachGesture
+                            val card = listCardsNow.firstOrNull { it.key == hit.key } as? Card.Single ?: return@awaitEachGesture
+                            val row = overviewListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == hit.key }
+                                ?: return@awaitEachGesture
+                            held.consume()
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            listPointer = held.position
+                            listDrag = ListDrag(card.key, held.position.y - row.offset, card.tab.title.ifBlank { card.tab.url.orEmpty() })
+                            try {
+                                while (true) {
+                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                                        ?: break
+                                    if (change.isConsumed) break
+                                    listPointer = change.position
+                                    change.consume()
+                                    if (!change.pressed) {
+                                        val drop = listHit(overviewListState.layoutInfo, change.position, card.key)
+                                        listDrag = null
+                                        dropListDraggedNow(card.key, drop)
+                                        break
+                                    }
+                                }
+                            } finally {
+                                listDrag = null
+                            }
+                        }
+                    }) {
+                    val dragging = listDrag
+                    val target = dragging?.let { listHit(overviewListState.layoutInfo, listPointer, it.key)?.key }
+                    LazyColumn(state = overviewListState, modifier = Modifier.fillMaxSize()) {
                     items(cards, key = { it.key }, contentType = { it.javaClass }) { card ->
-                      val isDragged = dragKey == card.key
-                      val isTarget = dropTarget == card.key
                       Box(
                         Modifier
-                            .zIndex(if (isDragged) 1f else 0f)
-                            .onGloballyPositioned { bounds[card.key] = it.boundsInRoot() }
-                            .graphicsLayer {
-                                if (isDragged) { translationX = dragDelta.x; translationY = dragDelta.y; alpha = 0.9f }
-                            }
-                            .then(if (isTarget) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
-                            .then(if (card is Card.Single) Modifier.pointerInput(card.key) {
-                                detectDragGesturesAfterLongPressHeld(
-                                    onDragStart = { off ->
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        dragKey = card.key; dragDelta = Offset.Zero
-                                        dragPointer = (bounds[card.key]?.topLeft ?: Offset.Zero) + off
-                                    },
-                                    onDrag = { change, delta ->
-                                        change.consume()
-                                        dragDelta += delta; dragPointer += delta
-                                        autoScrollDrag(listViewport) { dy -> dragScrollScope.launch { overviewListState.scroll { scrollBy(dy) } } }
-                                    },
-                                    onDragEnd = { dropListDraggedNow() },
-                                    onDragCancel = { dragKey = null; dragDelta = Offset.Zero }
-                                )
-                            } else Modifier)
+                            .graphicsLayer { if (dragging?.key == card.key) alpha = 0.30f }
+                            .then(if (target == card.key) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
                       ) {
                         when (card) {
                             is Card.Single -> SingleListCard(state, card.tab,
@@ -435,6 +488,16 @@ fun TabGridScreen(state: BrowserState) {
                             }
                         }
                       }
+                    }
+                }
+                    if (dragging != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().offset { IntOffset(0, (listPointer.y - dragging.grabY).toInt()) }
+                                .clearAndSetSemantics { }.zIndex(1f),
+                            shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, shadowElevation = 6.dp
+                        ) {
+                            Text(dragging.title, Modifier.padding(20.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             } else {

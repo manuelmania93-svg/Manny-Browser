@@ -222,6 +222,71 @@ class TabScreenTest {
     }
 
 
+    @Test fun longListDragScrollsWhileStillAndPersistsExactInsertion() {
+        val prefs = context.getSharedPreferences("manny", android.content.Context.MODE_PRIVATE)
+        val beforeMode = prefs.getBoolean("tab_overview_list", true)
+        val previousSession = prefs.getString("session", null)
+        BrowserState.sessionPersistenceEnabled = true
+        val titles = (1..24).map { "Drag fixture " + it.toString().padStart(2, '0') }
+        val seed = app.mannybrowser.data.Session(
+            titles.map { app.mannybrowser.data.SessionTab(null, it) },
+            listOf(app.mannybrowser.data.SessionGroup("Collapsed fixture group", 0, listOf(0, 1, 2, 3))),
+            23
+        )
+        try {
+            prefs.edit().putBoolean("tab_overview_list", true).commit()
+            app.mannybrowser.data.Stores(context).saveSession(seed)
+            launch()
+            tabs()
+            assertTrue("Collapsed group visible", visible("Collapsed fixture group"))
+            val first = "Drag fixture 05"
+            val dragged = "Drag fixture 24"
+            val search = boundsFromSnapshot("text", str(R.string.search_tabs))!!
+            val x = search.centerX()
+            val startY = device.displayHeight * 4 / 5
+            val endY = search.bottom + 80
+            repeat(6) {
+                if (!device.hasObject(By.text(dragged))) device.swipe(x, startY, x, endY, 20)
+            }
+            assertTrue("Last fixture tab visible", visible(dragged))
+            assertFalse("Initial target is offscreen", device.hasObject(By.text(first)))
+            val row = boundsFromSnapshot("text", dragged, clickableParent = true)!!
+            val density = context.resources.displayMetrics.density
+            // Search's placeholder bounds are inset inside its field. Aim just within the list edge zone.
+            val edgeY = search.bottom + (22 * density).toInt()
+            val down = android.os.SystemClock.uptimeMillis()
+            fun event(action: Int, y: Int) {
+                val movement = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
+                movement.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                try { assertTrue(inst.uiAutomation.injectInputEvent(movement, true)) } finally { movement.recycle() }
+            }
+            val start = row.centerY()
+            event(android.view.MotionEvent.ACTION_DOWN, start)
+            try {
+                Thread.sleep(850)
+                for (step in 1..8) event(android.view.MotionEvent.ACTION_MOVE, start + (edgeY - start) * step / 8)
+                // No MOVE events during the hold. The row must be reached by the drag's frame loop.
+                assertTrue("Stationary edge hold scrolls back to the first loose tab", visible(first))
+                assertTrue("Collapsed group still visible", visible("Collapsed fixture group"))
+                shot("long-list-stationary")
+                val target = boundsFromSnapshot("text", first, clickableParent = true)!!
+                val liftY = target.top + (target.height() * 0.16f).toInt()
+                event(android.view.MotionEvent.ACTION_MOVE, liftY)
+                event(android.view.MotionEvent.ACTION_UP, liftY)
+            } finally {
+                event(android.view.MotionEvent.ACTION_CANCEL, edgeY)
+            }
+            device.waitForIdle()
+            shot("long-list-insertion")
+            val saved = app.mannybrowser.data.Stores(context).loadSession()!!
+            assertEquals("Exact persisted insertion before fixture 05", titles.take(4) + listOf(dragged) + titles.subList(4, 23), saved.tabs.map { it.title })
+            assertEquals("Collapsed group unchanged", seed.groups, saved.groups)
+        } finally {
+            BrowserState.sessionPersistenceEnabled = false
+            prefs.edit().putBoolean("tab_overview_list", beforeMode).putString("session", previousSession).commit()
+        }
+    }
+
     /** Real-finger drag: touch down, hold past the long-press timeout, move in steps, release. */
     private fun holdAndDrag(x1: Int, y1: Int, x2: Int, y2: Int) {
         fun sh(c: String) { device.executeShellCommand(c).let { } }
