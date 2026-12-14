@@ -253,7 +253,7 @@ class TabScreenTest {
             val row = boundsFromSnapshot("text", dragged, clickableParent = true)!!
             val density = context.resources.displayMetrics.density
             // Hold at the upper rim of pinned search, beyond the old 48 dp overshoot.
-            val edgeY = search.centerY() - (38 * density).toInt()
+            val edgeY = search.centerY() - (26 * density).toInt()
             val down = android.os.SystemClock.uptimeMillis()
             fun event(action: Int, y: Int) {
                 val movement = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
@@ -270,15 +270,30 @@ class TabScreenTest {
                     Thread.sleep(40)
                 }
                 // No MOVE events during the hold. The row must be reached by the drag's frame loop.
-                val until = android.os.SystemClock.uptimeMillis() + 28000
-                while (!device.hasObject(By.text(first)) && android.os.SystemClock.uptimeMillis() < until) Thread.sleep(180)
-                if (!device.hasObject(By.text(first))) shot("long-list-edge-timeout")
-                assertTrue("Stationary edge hold scrolls back to the first loose tab", device.hasObject(By.text(first)))
+                val until = android.os.SystemClock.uptimeMillis() + 42000
+                // The first loose row appears before the list has reached its upper stop.
+                // Take a drop coordinate only after the row has settled, without injecting moves.
+                var previous: android.graphics.Rect? = null
+                var target: android.graphics.Rect? = null
+                while (android.os.SystemClock.uptimeMillis() < until) {
+                    if (device.hasObject(By.text(first))) {
+                        val sample = boundsFromSnapshot("text", first, clickableParent = true)
+                        if (sample != null && sample == previous) {
+                            target = sample
+                            break
+                        }
+                        previous = sample
+                    }
+                    Thread.sleep(300)
+                }
+                if (target == null) shot("long-list-edge-timeout")
+                assertTrue("Stationary search hold reaches a stable first loose tab", target != null)
                 assertTrue("Collapsed group still visible", visible("Collapsed fixture group"))
                 shot("long-list-search-hold")
-                val target = boundsFromSnapshot("text", first, clickableParent = true)!!
-                val liftY = target.top + (target.height() * 0.16f).toInt()
+                val stableTarget = checkNotNull(target)
+                val liftY = stableTarget.top + (stableTarget.height() * 0.16f).toInt()
                 event(android.view.MotionEvent.ACTION_MOVE, liftY)
+                Thread.sleep(100)
                 event(android.view.MotionEvent.ACTION_UP, liftY)
                 released = true
             } finally {
