@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download v0.4.34-test --pattern Manny-0.4.34-test.apk --dir /tmp/prior
-          gh run download 49402303215 -n manny-debug-apk -D /tmp/candidate
+          gh run download 49405330419 -n manny-debug-apk -D /tmp/candidate
           cp /tmp/candidate/app/build/outputs/apk/debug/app-debug.apk /tmp/manny-new.apk
           for f in /tmp/prior/Manny-0.4.34-test.apk /tmp/manny-new.apk; do
             sha256sum "$f"
