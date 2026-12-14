@@ -222,16 +222,16 @@ class TabScreenTest {
     }
 
 
-    @Test fun longListDragScrollsWhileStillAndPersistsExactInsertion() {
+    @Test fun longListDragScrollsFromPinnedSearchAndPersistsExactInsertion() {
         val prefs = context.getSharedPreferences("manny", android.content.Context.MODE_PRIVATE)
         val beforeMode = prefs.getBoolean("tab_overview_list", true)
         val previousSession = prefs.getString("session", null)
         BrowserState.sessionPersistenceEnabled = true
-        val titles = (1..24).map { "Drag fixture " + it.toString().padStart(2, '0') }
+        val titles = (1..48).map { "Drag fixture " + it.toString().padStart(2, '0') }
         val seed = app.mannybrowser.data.Session(
             titles.map { app.mannybrowser.data.SessionTab(null, it) },
             listOf(app.mannybrowser.data.SessionGroup("Collapsed fixture group", 0, listOf(0, 1, 2, 3))),
-            23
+            titles.lastIndex
         )
         try {
             prefs.edit().putBoolean("tab_overview_list", true).commit()
@@ -240,20 +240,20 @@ class TabScreenTest {
             tabs()
             assertTrue("Collapsed group visible", visible("Collapsed fixture group"))
             val first = "Drag fixture 05"
-            val dragged = "Drag fixture 24"
+            val dragged = titles.last()
             val search = boundsFromSnapshot("text", str(R.string.search_tabs))!!
             val x = search.centerX()
             val startY = device.displayHeight * 4 / 5
             val endY = search.bottom + 80
-            repeat(6) {
+            repeat(14) {
                 if (!device.hasObject(By.text(dragged))) device.swipe(x, startY, x, endY, 20)
             }
             assertTrue("Last fixture tab visible", visible(dragged))
             assertFalse("Initial target is offscreen", device.hasObject(By.text(first)))
             val row = boundsFromSnapshot("text", dragged, clickableParent = true)!!
             val density = context.resources.displayMetrics.density
-            // Search's placeholder bounds are inset inside its field. Aim just within the list edge zone.
-            val edgeY = search.bottom + (12 * density).toInt()
+            // Hold at the upper rim of pinned search, beyond the old 48 dp overshoot.
+            val edgeY = search.centerY() - (38 * density).toInt()
             val down = android.os.SystemClock.uptimeMillis()
             fun event(action: Int, y: Int) {
                 val movement = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
@@ -270,12 +270,12 @@ class TabScreenTest {
                     Thread.sleep(40)
                 }
                 // No MOVE events during the hold. The row must be reached by the drag's frame loop.
-                val until = android.os.SystemClock.uptimeMillis() + 18000
+                val until = android.os.SystemClock.uptimeMillis() + 28000
                 while (!device.hasObject(By.text(first)) && android.os.SystemClock.uptimeMillis() < until) Thread.sleep(180)
                 if (!device.hasObject(By.text(first))) shot("long-list-edge-timeout")
                 assertTrue("Stationary edge hold scrolls back to the first loose tab", device.hasObject(By.text(first)))
                 assertTrue("Collapsed group still visible", visible("Collapsed fixture group"))
-                shot("long-list-stationary")
+                shot("long-list-search-hold")
                 val target = boundsFromSnapshot("text", first, clickableParent = true)!!
                 val liftY = target.top + (target.height() * 0.16f).toInt()
                 event(android.view.MotionEvent.ACTION_MOVE, liftY)
@@ -287,7 +287,7 @@ class TabScreenTest {
             device.waitForIdle()
             shot("long-list-insertion")
             val saved = app.mannybrowser.data.Stores(context).loadSession()!!
-            assertEquals("Exact persisted insertion before fixture 05", titles.take(4) + listOf(dragged) + titles.subList(4, 23), saved.tabs.map { it.title })
+            assertEquals("Exact persisted insertion before fixture 05", titles.take(4) + listOf(dragged) + titles.subList(4, titles.lastIndex), saved.tabs.map { it.title })
             assertEquals("Collapsed group unchanged", seed.groups, saved.groups)
         } finally {
             BrowserState.sessionPersistenceEnabled = false

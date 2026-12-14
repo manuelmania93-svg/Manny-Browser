@@ -195,6 +195,9 @@ fun TabGridScreen(state: BrowserState) {
     var listDrag by remember { mutableStateOf<ListDrag?>(null) }
     var listPointer by remember { mutableStateOf(Offset.Zero) }
     val gridViewport = remember { ViewportHolder() }
+    val listDragViewport = remember { ViewportHolder() }
+    val listSearchViewport = remember { ViewportHolder() }
+    val searchOvershootPx = with(LocalDensity.current) { 24.dp.toPx() }
     val dragEdgePx = with(LocalDensity.current) { 48.dp.toPx() }
     val haptics = LocalHapticFeedback.current
     var dragKey by remember { mutableStateOf<String?>(null) }
@@ -298,7 +301,7 @@ fun TabGridScreen(state: BrowserState) {
     val dropDraggedNow by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ dropDragged() })
     val dropListDraggedNow by androidx.compose.runtime.rememberUpdatedState<(String, ListHit?) -> Unit>({ key, hit -> dropListDragged(key, hit) })
     val listCardsNow by androidx.compose.runtime.rememberUpdatedState(cards)
-    LaunchedEffect(listDrag?.key, dragEdgePx) {
+    LaunchedEffect(listDrag?.key, dragEdgePx, searchOvershootPx) {
         if (listDrag == null) return@LaunchedEffect
         var lastFrame = 0L
         while (listDrag != null) {
@@ -311,8 +314,12 @@ fun TabGridScreen(state: BrowserState) {
             val y = pointer.y
             val top = layout.viewportStartOffset.toFloat()
             val bottom = layout.viewportEndOffset.toFloat()
-            // Small overshoot over the pinned bar may still scroll; the bar is never a drop target.
-            if (y < top - dragEdgePx || y >= bottom + dragEdgePx) continue
+            // Scroll through the full pinned search field. Only the list accepts drops.
+            val searchTop = listSearchViewport.rect?.top
+            val listTop = listDragViewport.rect?.top
+            val upperHoldLimit = if (searchTop != null && listTop != null)
+                minOf(top - dragEdgePx, searchTop - listTop - searchOvershootPx) else top - dragEdgePx
+            if (y < upperHoldLimit || y >= bottom + dragEdgePx) continue
             val edge = dragEdgePx.coerceAtMost((bottom - top) / 2f).coerceAtLeast(1f)
             val strength = if (y < top + edge) -((top + edge - y) / edge).coerceIn(0f, 1f)
                 else if (y > bottom - edge) ((y - bottom + edge) / edge).coerceIn(0f, 1f) else 0f
@@ -359,7 +366,7 @@ fun TabGridScreen(state: BrowserState) {
                     onCloseAll = { state.closeAllTabs(); state.overlay = Overlay.NONE },
                     onSelect = { selecting = true }
                 )
-                SearchBar(query) { query = it }
+                SearchBar(query, Modifier.onGloballyPositioned { listSearchViewport.rect = it.boundsInRoot() }) { query = it }
             }
 
             val expandMembers: List<Tab>? = when (expanded) {
@@ -384,6 +391,7 @@ fun TabGridScreen(state: BrowserState) {
                     })
             } else if (listMode && !selecting) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clipToBounds()
+                    .onGloballyPositioned { listDragViewport.rect = it.boundsInRoot() }
                     .pointerInput(overviewListState) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -492,7 +500,7 @@ fun TabGridScreen(state: BrowserState) {
                 }
                     if (dragging != null) {
                         Surface(
-                            modifier = Modifier.fillMaxWidth().offset { IntOffset(0, (listPointer.y - dragging.grabY).toInt()) }
+                            modifier = Modifier.fillMaxWidth().offset { IntOffset(0, (listPointer.y - dragging.grabY).coerceAtLeast(0f).toInt()) }
                                 .clearAndSetSemantics { }.zIndex(1f),
                             shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp, shadowElevation = 6.dp
                         ) {
@@ -666,11 +674,11 @@ private fun OverviewHeader(
 }
 
 @Composable
-private fun SearchBar(query: String, onQuery: (String) -> Unit) {
+private fun SearchBar(query: String, modifier: Modifier = Modifier, onQuery: (String) -> Unit) {
     OutlinedTextField(
         value = query,
         onValueChange = onQuery,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
         placeholder = { Text(stringResource(R.string.search_tabs)) },
         singleLine = true,
         shape = RoundedCornerShape(26.dp)
