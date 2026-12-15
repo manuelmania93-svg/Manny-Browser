@@ -56,7 +56,7 @@ jobs:
   smoke:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 65
     # One emulator per locale: a single ~18-min two-locale session kept dying
     # mid-run under sustained video/GC load (runs 48765546129 x3). Halving the
     # session length per emulator keeps each boot in its stable window.
@@ -77,8 +77,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # Two boots per locale: the media half gets a low-resolution profile and the
-      # tabs half keeps pixel_6. Every emulator death had the same host-kill
+      # Three boots per locale: media gets a low-resolution profile, while tabs
+      # and launcher verification each use a separate pixel_6. Every emulator death had the same host-kill
       # signature under swiftshader video load on the 1080x2400 canvas (runs
       # 49561237232 x2, 49579524778); a 720x1280 canvas cuts per-frame render cost
       # ~65%. Fixture and assertions are unchanged.
@@ -101,6 +101,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          avd-name: manny-tabs-clean
           # 2 GB (pixel_6 default) ran the guest dry mid-suite: app heap at 2% free,
           # heavy GC, then the emulator process died (runs 48765546129, 48787316328,
           # 48802500703). But 4 GB guests on the 7 GB runner die ABRUPTLY mid-video
@@ -116,6 +117,18 @@ jobs:
           heap-size: 512M
           disable-animations: true
           script: SMOKE_HALVES=tabs bash ci/smoke.sh
+      - if: always()
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: manny-launcher-clean
+          ram-size: 3072M
+          heap-size: 512M
+          disable-animations: true
+          script: SMOKE_HALVES=launcher bash ci/smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

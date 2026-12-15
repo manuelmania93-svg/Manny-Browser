@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p evidence
+evidence_dir="evidence/${SMOKE_HALVES:-combined}"
+mkdir -p "$evidence_dir"
 adb install -r "$(find artifacts -name app-debug.apk | head -1)"
 adb install -r "$(find artifacts -name '*androidTest.apk' | head -1)"
-python3 ci/fixture.py > evidence/fixture.log 2>&1 &
+python3 ci/fixture.py > "$evidence_dir/fixture.log" 2>&1 &
 FIXTURE_PID=$!
 trap 'kill "$FIXTURE_PID" 2>/dev/null || true' EXIT
 adb reverse tcp:8765 tcp:8765
 adb logcat -c
-adb logcat > evidence/logcat-live.txt 2>&1 &
+adb logcat > "$evidence_dir/logcat-live.txt" 2>&1 &
 LOG_PID=$!
 trap 'kill "$FIXTURE_PID" "$LOG_PID" 2>/dev/null || true' EXIT
 run_instrumentation() { # run_instrumentation <language> <out-file> [class-filter]
@@ -35,7 +36,7 @@ run_instrumentation() { # run_instrumentation <language> <out-file> [class-filte
   else
     timeout 900 adb shell am instrument -w app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "$out" || true
   fi
-  timeout 60 adb pull /sdcard/Android/data/app.mannybrowser/files/manny-evidence/. evidence/ || true
+  timeout 60 adb pull /sdcard/Android/data/app.mannybrowser/files/manny-evidence/. "$evidence_dir/" || true
 }
 
 # A completed instrumentation run always ends with a result marker. When adb or
@@ -70,7 +71,7 @@ result_ok() { grep -q 'OK (' "$1" && ! grep -q 'FAILURES\|INSTRUMENTATION_FAILED
 # between halves, so each half gets its own fresh heap.
 run_suite() { # run_suite <language> <half> <class-filter>
   local language="$1" half="$2" filter="$3"
-  local out="evidence/instrumentation-$language-$half.txt"
+  local out="$evidence_dir/instrumentation-$language-$half.txt"
   run_until_complete "$language" "$out" "$filter" || return 1
   if result_ok "$out"; then return 0; fi
   return 2
@@ -78,12 +79,24 @@ run_suite() { # run_suite <language> <half> <class-filter>
 
 status=0
 for language in ${SMOKE_LOCALES:-en de}; do
-for half in ${SMOKE_HALVES:-media tabs}; do
+for half in ${SMOKE_HALVES:-media tabs launcher}; do
   case "$half" in
     media) filter="app.mannybrowser.AdBlockSmokeTest,app.mannybrowser.BrowserSmokeTest" ;;
-    tabs)  filter="app.mannybrowser.TabGroupsTest,app.mannybrowser.TabScreenTest,app.mannybrowser.LauncherIconTest" ;;
+    tabs)  filter="app.mannybrowser.TabGroupsTest,app.mannybrowser.TabScreenTest" ;;
+    launcher) filter="app.mannybrowser.LauncherIconTest" ;;
+    *) exit 2 ;;
   esac
-  out="evidence/instrumentation-$language-$half.txt"
+  out="$evidence_dir/instrumentation-$language-$half.txt"
+  # Tabs and launcher each get one clean, separately gated invocation.
+  # No retry can hide a drag failure or an unhealthy launcher.
+  if [[ "$half" == tabs || "$half" == launcher ]]; then
+    if ! bash ci/launcher-health.sh "$half" "$evidence_dir"; then status=1; continue; fi
+    run_instrumentation "$language" "$out" "$filter"
+    expected=9
+    if [[ "$half" == launcher ]]; then expected=1; fi
+    if ! result_ok "$out" || ! grep -Fq "OK ($expected tests)" "$out"; then status=1; fi
+    continue
+  fi
   rc=0
   run_suite "$language" "$half" "$filter" || rc=$?
   if [ "$rc" = 1 ]; then status=1; continue; fi
@@ -99,7 +112,7 @@ for half in ${SMOKE_HALVES:-media tabs}; do
                  sed -nE 's/^Error in ([A-Za-z0-9_]+)\(([A-Za-z0-9_.]+)\):$/\2#\1/p' "$previous"; } | sort -u | paste -sd, -)
       echo "retry attempt $attempt for failed methods: $retry" | tee -a "$out"
       if [ -z "$retry" ]; then status=1; break; fi
-      previous="evidence/instrumentation-$language-$half-retry$attempt.txt"
+      previous="$evidence_dir/instrumentation-$language-$half-retry$attempt.txt"
       run_until_complete "$language" "$previous" "$retry" || status=1
       if result_ok "$previous"; then break; fi
       if [ "$attempt" = 2 ]; then status=1; fi
@@ -109,6 +122,6 @@ done
 done
 # Bounded like every other adb call above: an offline emulator here once
 # burned the whole job to its timeout (run 48722389595).
-timeout 120 adb logcat -d > evidence/logcat.txt || true
+timeout 120 adb logcat -d > "$evidence_dir/logcat.txt" || true
 
 exit "$status"
