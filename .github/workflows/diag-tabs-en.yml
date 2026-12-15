@@ -1,6 +1,5 @@
 name: Diag EN tabs A/B (v0.4.35 baseline vs v0.4.36 branch)
 on:
-  workflow_dispatch:
   push:
     branches: [diag/tabs-en-ab]
 permissions:
@@ -13,25 +12,20 @@ jobs:
       matrix:
         include:
           - label: baseline-v0435
-            ref: v0.4.35-test
+            build_run: 49405330419
           - label: current-v0436
-            ref: feat/group-list-drag-v0436
+            build_run: 49596620661
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - run: bash -n ci/diag-tabs-en.sh
+      - uses: actions/download-artifact@v4
         with:
-          ref: ${{ matrix.ref }}
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build app + androidTest (debug key; identity irrelevant for diag)
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PmannyVersionCode=9900 --no-daemon --stacktrace
+          name: manny-debug-apk
+          run-id: ${{ matrix.build_run }}
+          github-token: ${{ github.token }}
+          path: artifacts
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -46,35 +40,7 @@ jobs:
           ram-size: 3072M
           heap-size: 512M
           disable-animations: true
-          script: |
-            set -euo pipefail
-            mkdir -p evidence artifacts
-            cp app/build/outputs/apk/debug/app-debug.apk artifacts/
-            cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk artifacts/
-            # Fixture health PRECONDITION: prove the fixture serves before any test
-            # runs, so "Page loaded" failures attribute correctly (fixture vs app/runner).
-            python3 ci/fixture.py > evidence/fixture-probe.log 2>&1 &
-            probe=$!
-            for i in $(seq 1 15); do
-              c=$(curl -s -o /dev/null -m 3 -w '%{http_code} %{time_total}s' http://localhost:8765/adblock || true)
-              echo "probe $i http+time=$c $(date +%T)" | tee -a evidence/fixture-health.txt
-              case "$c" in 000*) sleep 2 ;; *) break ;; esac
-            done
-            kill "$probe" 2>/dev/null || true
-            # Isolated EN tabs run: explicit class filter, single attempt, no retries.
-            # Assertions untouched - this diagnoses, it does not gate.
-            adb install -r artifacts/app-debug.apk
-            adb install -r artifacts/app-debug-androidTest.apk
-            python3 ci/fixture.py > evidence/fixture.log 2>&1 &
-            FPID=$!
-            trap 'kill "$FPID" 2>/dev/null || true' EXIT
-            adb reverse tcp:8765 tcp:8765
-            timeout 60 adb shell cmd locale set-app-locales app.mannybrowser --locales en || true
-            timeout 60 adb shell pm clear app.mannybrowser || true
-            timeout 30 adb shell am force-stop app.mannybrowser || true
-            timeout 900 adb shell am instrument -w -e class 'app.mannybrowser.TabGroupsTest,app.mannybrowser.TabScreenTest,app.mannybrowser.LauncherIconTest' app.mannybrowser.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/instrumentation-en-tabs.txt || true
-            timeout 60 adb pull /sdcard/Android/data/app.mannybrowser/files/manny-evidence/. evidence/ || true
-            grep -q 'OK (' evidence/instrumentation-en-tabs.txt
+          script: bash ci/diag-tabs-en.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
