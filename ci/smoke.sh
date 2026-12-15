@@ -97,4 +97,4 @@ timeout 900 adb shell am instrument -w -e diagExpectedLocale "$DIAG_LOCALE" -e d
 printf '%s\n' "$rc" > evidence/instrumentation-exit.txt
 timeout 35 adb pull /sdcard/Android/data/app.mannybrowser/files/manny-evidence/. evidence/ || true
 test "$rc" -eq 0
-grep -Fq "OK ($expected tests)" evidence/instrumentation.txt
+bash ci/smoke-result.sh "$expected" evidence/instrumentation.txt
