@@ -23,8 +23,8 @@ if [[ "$DIAG_LOCALE" == de ]]; then
     grep -Eiq '(^|[- ,])de(-rDE|[- ,]|$)|b\+de\+DE' evidence/android-config.txt
 fi
 pkg=app.mannybrowser
-app=artifacts/app/build/outputs/apk/debug/app-debug.apk
-tests=artifacts/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+app=${MANNY_SMOKE_APP:-artifacts/app/build/outputs/apk/debug/app-debug.apk}
+tests=${MANNY_SMOKE_TESTS:-artifacts/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk}
 sha256sum "$app" "$tests" | tee evidence/apks.sha256
 adb install -r "$app"
 adb install -r "$tests"
@@ -33,9 +33,12 @@ adb shell cmd locale set-app-locales "$pkg" --user 0 --locales "$DIAG_LOCALE"
 adb shell cmd locale get-app-locales "$pkg" --user 0 | tee evidence/locale-readback.txt
 grep -Fq "[$DIAG_LOCALE]" evidence/locale-readback.txt
 adb shell am force-stop "$pkg"
-adb reverse tcp:8765 tcp:8765
-python3 ci/fixture.py > evidence/fixture.log 2>&1 &
-fixture=$!
+fixture=""
+if [[ "$DIAG_SUITE" != launcher ]]; then
+    adb reverse tcp:8765 tcp:8765
+    python3 ci/fixture.py > evidence/fixture.log 2>&1 &
+    fixture=$!
+fi
 adb logcat > evidence/logcat.txt 2>&1 &
 logger=$!
 (
@@ -50,17 +53,21 @@ logger=$!
     done
 ) > evidence/host-pressure.log 2>&1 &
 monitor=$!
-trap 'kill "$fixture" "$logger" "$monitor" || true' EXIT
-ready=false
-for i in {1..12}; do
-    kill -0 "$fixture"
-    if timeout 5 adb shell "printf 'GET / HTTP/1.0\r\nHost: localhost\r\n\r\n' | toybox nc -w 2 127.0.0.1 8765" > evidence/guest-http.txt &&
-       grep -Eq '^HTTP/1\.[01] 200 ' evidence/guest-http.txt &&
-       grep -Fq '<title>Manny fixture</title>' evidence/guest-http.txt; then ready=true; break; fi
-    sleep 1
-done
-printf 'Fixture verified from emulator: %s\n' "$ready" | tee evidence/fixture-health.txt
-[ "$ready" = true ]
+trap 'if [[ -n "$fixture" ]]; then kill "$fixture" || true; fi; kill "$logger" "$monitor" || true' EXIT
+if [[ "$DIAG_SUITE" == launcher ]]; then
+    echo 'Fixture not required by launcher test' | tee evidence/fixture-health.txt
+else
+    ready=false
+    for i in {1..12}; do
+        kill -0 "$fixture"
+        if timeout 5 adb shell "printf 'GET / HTTP/1.0\r\nHost: localhost\r\n\r\n' | toybox nc -w 2 127.0.0.1 8765" > evidence/guest-http.txt &&
+           grep -Eq '^HTTP/1\.[01] 200 ' evidence/guest-http.txt &&
+           grep -Fq '<title>Manny fixture</title>' evidence/guest-http.txt; then ready=true; break; fi
+        sleep 1
+    done
+    printf 'Fixture verified from emulator: %s\n' "$ready" | tee evidence/fixture-health.txt
+    [ "$ready" = true ]
+fi
 # App state and locale are fully prepared before the final focus probe.
 if [[ "$DIAG_SUITE" == tabs ]]; then
     sleep 8

@@ -161,7 +161,10 @@ class BrowserSmokeTest {
             while (!app.mannybrowser.data.Stores(context).bookmarks().any { it.url.startsWith("https://example.com") }
                 && System.currentTimeMillis() < bookmarkDeadline) Thread.sleep(50)
             assertTrue("Bookmark was not persisted", app.mannybrowser.data.Stores(context).bookmarks().any { it.url.startsWith("https://example.com") })
-            device.findObjects(By.desc(str(R.string.bookmarks))).last().click()
+            val bookmarksControl = device.wait(Until.findObjects(By.desc(str(R.string.bookmarks))), 10000)
+                ?.lastOrNull()
+            assertNotNull("Exact bookmarks control did not become visible", bookmarksControl)
+            bookmarksControl!!.click()
             assertTrue("Bookmark list missing page", visible("Example Domain"))
             shot("05-bookmarks")
             device.pressBack()
