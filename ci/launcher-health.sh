@@ -32,7 +32,8 @@ for attempt in {1..20}; do
         handled=true
         sleep 3
         timeout 6 adb shell input keyevent KEYCODE_HOME
-    elif [[ "$focus" == *"$launcher/.NexusLauncherActivity"* ]]; then
+    elif [[ "$focus" == *" $launcher/.NexusLauncherActivity}" ||
+            "$focus" == *" $launcher/$launcher.NexusLauncherActivity}" ]]; then
         # Require the same healthy window across two polls, including launcher-only tests.
         sleep 2
         stable=$(probe_focus || true)
