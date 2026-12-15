@@ -85,8 +85,11 @@ jobs:
           profile: pixel_6
           # 2 GB (pixel_6 default) ran the guest dry mid-suite: app heap at 2% free,
           # heavy GC, then the emulator process died (runs 48765546129, 48787316328,
-          # 48802500703). 3 GB keeps headroom without starving the 7 GB runner.
-          ram-size: 4096M
+          # 48802500703). But 4 GB guests on the 7 GB runner die ABRUPTLY mid-video
+          # test with logcat simply stopping - the host-level kill signature (run
+          # 49561237232 DE leg x2). The split suite no longer needs 4 GB in the
+          # guest; 3 GB returns headroom to the host.
+          ram-size: 3072M
           # Dalvik heap: default ~219 MB hit 10% free spawning WebView video pages and
           # the emulator died (run 49542557096 x2, evidence logcat GC lines). 512 MB is
           # the effective cap raise (576 MiB growth limit; 768 MB does NOT go higher on
