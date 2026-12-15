@@ -37,7 +37,7 @@ class TabHistoryTest {
             assertNotNull("Missing $label", node)
             node!!.click()
         }
-        fun openHistory() {
+        fun openHistory(phase: String) {
             DiagnosticTestEnvironment.clearConfirmedLauncherAnr(device)
             val tabs = device.wait(Until.findObject(By.desc("Tabs")), 15000)
             assertNotNull("Tabs button", tabs)
@@ -45,8 +45,9 @@ class TabHistoryTest {
             val menu = device.wait(Until.findObject(By.desc(text(R.string.tab_options))), 12000)
             assertNotNull("Tab overview options", menu)
             menu!!.click()
-            assertTrue("Tab History is in the overflow beside Close all", device.hasObject(By.text(text(R.string.close_all))))
-            shot("overflow")
+            val closeAllVisible = device.wait(Until.hasObject(By.text(text(R.string.close_all))), 10000)
+            shot("overflow-$phase")
+            assertTrue("Tab History is in the overflow beside Close all", closeAllVisible)
             click(text(R.string.tab_history))
         }
         val previousPersistence = BrowserState.sessionPersistenceEnabled
@@ -56,7 +57,7 @@ class TabHistoryTest {
             assertTrue(history.add(entry)) // Neutral setup only. Production capture trigger remains unwired.
             context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-            openHistory()
+            openHistory("before-reopen")
             assertTrue(device.wait(Until.hasObject(By.text(text(R.string.tab_history_reopen))), 10000))
             shot("saved-session")
             click(text(R.string.tab_history_reopen))
@@ -69,7 +70,7 @@ class TabHistoryTest {
             assertEquals(listOf("Existing fixture", "Fixture A", "Fixture B"), restored!!.tabs.map { it.title })
             assertEquals(listOf(SessionGroup("Fixture collection", 2, listOf(1, 2))), restored.groups)
             assertEquals(2, restored.current)
-            openHistory()
+            openHistory("after-reopen")
             click(text(R.string.delete))
             assertTrue(device.wait(Until.hasObject(By.text(text(R.string.tab_history_delete_title))), 10000))
             val confirms = device.wait(Until.findObjects(By.text(text(R.string.delete))), 10000)
