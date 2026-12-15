@@ -91,6 +91,7 @@ fun BrowserScreen(state: BrowserState) {
             state.siteInfoOpen -> state.siteInfoOpen = false
             state.menuOpen -> state.menuOpen = false
             state.findBarOpen -> state.findBarOpen = false
+            state.overlay == Overlay.TAB_HISTORY -> state.overlay = Overlay.TABS
             state.overlay != Overlay.NONE -> state.overlay = Overlay.NONE
             // Back while editing the URL cancels the edit (Chrome-style) instead of
             // navigating the page away - Delete in the double-tap menu focuses the field.
@@ -104,7 +105,7 @@ fun BrowserScreen(state: BrowserState) {
     // Leaving the tab overview (any path: open tab, new tab, Back) resumes the WebViews
     // showTabs() paused. onResume on an unpaused WebView is a no-op.
     LaunchedEffect(state.overlay) {
-        if (state.overlay != Overlay.TABS) {
+        if (state.overlay != Overlay.TABS && state.overlay != Overlay.TAB_HISTORY) {
             state.tabs.forEach { it.webView.onResume() }
             state.tabs.firstOrNull()?.webView?.resumeTimers() // global effect, any instance issues it
         }
@@ -278,6 +279,7 @@ fun BrowserScreen(state: BrowserState) {
 
         when (state.overlay) {
             Overlay.TABS -> TabGridScreen(state)
+            Overlay.TAB_HISTORY -> TabHistoryScreen(state)
             Overlay.BOOKMARKS -> BookmarksScreen(state)
             Overlay.HISTORY -> HistoryScreen(state)
             Overlay.DOWNLOADS -> DownloadsScreen(state)

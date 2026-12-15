@@ -36,14 +36,17 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun ListShell(title: String, state: BrowserState, content: @Composable () -> Unit) {
+internal fun ListShell(
+    title: String, state: BrowserState, onBack: () -> Unit = { state.overlay = Overlay.NONE },
+    content: @Composable () -> Unit
+) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { state.overlay = Overlay.NONE }) {
+                IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 }
                 Text(title, style = MaterialTheme.typography.titleMedium)

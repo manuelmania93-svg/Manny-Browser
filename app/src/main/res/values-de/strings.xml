@@ -124,4 +124,19 @@
     <string name="strict_scripts_site">Strikt: Drittanbieter-Skripte auf dieser Seite blockieren</string>
     <string name="strict_video_ask">Videos auf %1$s brauchen eventuell Skripte, die der strikte Modus blockiert hat. Skripte auf dieser Seite erlauben?</string>
     <string name="strict_video_allow">Skripte erlauben</string>
+    <string name="tab_history">Tab-Verlauf</string>
+    <string name="tab_history_empty">Noch keine gespeicherten Tab-Sitzungen.</string>
+    <string name="tab_history_summary">%1$s · %2$s</string>
+    <string name="tab_history_reopen">Tabs wieder öffnen</string>
+    <string name="tab_history_delete_title">Gespeicherte Sitzung löschen?</string>
+    <string name="tab_history_delete_message">Die gespeicherte Sitzung wird entfernt. Offene Tabs bleiben erhalten.</string>
+    <string name="tab_history_delete_failed">Die gespeicherte Sitzung konnte nicht gelöscht werden.</string>
+    <plurals name="tab_history_tabs">
+        <item quantity="one">%d Tab</item>
+        <item quantity="other">%d Tabs</item>
+    </plurals>
+    <plurals name="tab_history_groups">
+        <item quantity="one">%d Gruppe</item>
+        <item quantity="other">%d Gruppen</item>
+    </plurals>
 </resources>

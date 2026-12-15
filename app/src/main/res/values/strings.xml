@@ -124,4 +124,19 @@
     <string name="strict_scripts_site">Strict: block third-party scripts on this site</string>
     <string name="strict_video_ask">Videos on %1$s may need the scripts strict mode blocked. Allow scripts on this site?</string>
     <string name="strict_video_allow">Allow scripts</string>
+    <string name="tab_history">Tab History</string>
+    <string name="tab_history_empty">No saved tab sessions yet.</string>
+    <string name="tab_history_summary">%1$s · %2$s</string>
+    <string name="tab_history_reopen">Reopen tabs</string>
+    <string name="tab_history_delete_title">Delete saved session?</string>
+    <string name="tab_history_delete_message">This removes the saved session, not your open tabs.</string>
+    <string name="tab_history_delete_failed">Could not delete the saved session.</string>
+    <plurals name="tab_history_tabs">
+        <item quantity="one">%d tab</item>
+        <item quantity="other">%d tabs</item>
+    </plurals>
+    <plurals name="tab_history_groups">
+        <item quantity="one">%d group</item>
+        <item quantity="other">%d groups</item>
+    </plurals>
 </resources>

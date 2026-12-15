@@ -406,6 +406,7 @@ fun TabGridScreen(state: BrowserState) {
                     },
                     onNewGroup = { selecting = true },
                     onCloseAll = { state.closeAllTabs(); state.overlay = Overlay.NONE },
+                    onTabHistory = { state.showTabHistory() },
                     onSelect = { selecting = true }
                 )
                 SearchBar(query, Modifier.onGloballyPositioned { listSearchViewport.rect = it.boundsInRoot() }) { query = it }
@@ -670,7 +671,7 @@ private fun openTab(state: BrowserState, tab: Tab) {
 private fun OverviewHeader(
     tabCount: Int, listMode: Boolean, menuOpen: Boolean,
     onMenu: (Boolean) -> Unit, onNewTab: () -> Unit, onToggleLayout: () -> Unit,
-    onNewGroup: () -> Unit, onCloseAll: () -> Unit, onSelect: () -> Unit
+    onNewGroup: () -> Unit, onCloseAll: () -> Unit, onTabHistory: () -> Unit, onSelect: () -> Unit
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -713,6 +714,8 @@ private fun OverviewHeader(
                     onClick = { onMenu(false); onNewGroup() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.close_all)) },
                     onClick = { onMenu(false); onCloseAll() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.tab_history)) },
+                    onClick = { onMenu(false); onTabHistory() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.select_tabs)) },
                     onClick = { onMenu(false); onSelect() })
             }

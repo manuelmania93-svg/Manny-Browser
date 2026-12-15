@@ -57,9 +57,11 @@ logger=$!
 monitor=$!
 trap 'if [[ -n "$fixture" ]]; then kill "$fixture" || true; fi; kill "$logger" "$monitor" || true' EXIT
 # Resolve an existing Pixel Launcher ANR before opening the guest fixture path.
-if [[ "$DIAG_SUITE" == tabs || "$DIAG_SUITE" == launcher ]]; then
+if [[ "$DIAG_SUITE" == tabs || "$DIAG_SUITE" == launcher || "$DIAG_SUITE" == history ]]; then
     sleep 8
-    bash ci/launcher-health.sh "$DIAG_SUITE" evidence
+    health_mode=$DIAG_SUITE
+    if [[ "$health_mode" == history ]]; then health_mode=tabs; fi
+    bash ci/launcher-health.sh "$health_mode" evidence
 fi
 if [[ "$DIAG_SUITE" == launcher ]]; then
     echo 'Fixture not required by launcher test' | tee evidence/fixture-health.txt
@@ -71,6 +73,10 @@ if [[ "$probe_only" == --probe-only ]]; then exit 0; fi
 if [[ "$DIAG_SUITE" == tabs ]]; then
     filter=app.mannybrowser.TabGroupsTest,app.mannybrowser.TabScreenTest
     expected=9
+    launcher=true
+elif [[ "$DIAG_SUITE" == history ]]; then
+    filter=app.mannybrowser.TabHistoryTest
+    expected=1
     launcher=true
 elif [[ "$DIAG_SUITE" == launcher ]]; then
     filter=app.mannybrowser.LauncherIconTest

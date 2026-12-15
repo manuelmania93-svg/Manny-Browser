@@ -29,6 +29,8 @@ import app.mannybrowser.data.Bookmark
 import app.mannybrowser.data.HistoryEntry
 import app.mannybrowser.data.Shortcut
 import app.mannybrowser.data.Stores
+import app.mannybrowser.data.TabHistoryEntry
+import app.mannybrowser.data.TabHistoryStore
 import app.mannybrowser.adblock.AdBlocker
 import app.mannybrowser.adblock.FilterLists
 import app.mannybrowser.update.AppUpdate
@@ -38,7 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-enum class Overlay { NONE, TABS, BOOKMARKS, HISTORY, DOWNLOADS, UPDATE, SETTINGS, ADDRESS }
+enum class Overlay { NONE, TABS, TAB_HISTORY, BOOKMARKS, HISTORY, DOWNLOADS, UPDATE, SETTINGS, ADDRESS }
 
 class Tab(val id: Long, val webView: WebView) {
     var url by mutableStateOf<String?>(null)
@@ -1179,8 +1181,50 @@ class BrowserState(private val context: Context) {
 
     // --- Session persistence: tabs and manual groups survive process death and updates ---
 
+    private val tabHistoryStore by lazy { TabHistoryStore(context) }
+    var tabHistory by mutableStateOf<List<TabHistoryEntry>>(emptyList())
+        private set
+    private var restoringTabHistory = false
+
+    fun showTabHistory() {
+        tabHistory = tabHistoryStore.entries()
+        overlay = Overlay.TAB_HISTORY
+    }
+
+    fun deleteTabHistory(id: String): Boolean {
+        if (!tabHistoryStore.delete(id)) return false
+        tabHistory = tabHistoryStore.entries()
+        return true
+    }
+
+    /** Append restored tabs and keep every existing tab and group. Load only the selected tab. */
+    fun reopenTabHistory(id: String) {
+        val snapshot = tabHistoryStore.entries().firstOrNull { it.id == id }?.session?.normalized() ?: return
+        if (snapshot.tabs.isEmpty()) return
+        val first = tabs.size
+        restoringTabHistory = true
+        try {
+            val restored = snapshot.tabs.map { saved ->
+                newTab().apply {
+                    url = saved.url
+                    title = saved.title
+                    pendingUrl = saved.url
+                }
+            }
+            snapshot.groups.forEach { group ->
+                val members = group.members.mapNotNull { index -> restored.getOrNull(index)?.id }
+                if (members.isNotEmpty()) createGroup(group.name, group.colorIndex, members)
+            }
+        } finally {
+            restoringTabHistory = false
+        }
+        overlay = Overlay.NONE
+        activateTab(first + snapshot.current)
+        persistSession()
+    }
+
     fun persistSession() {
-        if (!sessionPersistenceEnabled) return
+        if (!sessionPersistenceEnabled || restoringTabHistory) return
         stores.saveSession(
             app.mannybrowser.data.Session.of(
                 tabs = tabs.map { app.mannybrowser.data.SessionTab(it.url, it.title) },
