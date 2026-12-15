@@ -77,7 +77,25 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Two boots per locale: the media half gets a low-resolution profile and the
+      # tabs half keeps pixel_6. Every emulator death had the same host-kill
+      # signature under swiftshader video load on the 1080x2400 canvas (runs
+      # 49561237232 x2, 49579524778); a 720x1280 canvas cuts per-frame render cost
+      # ~65%. Fixture and assertions are unchanged.
       - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: Galaxy Nexus
+          ram-size: 3072M
+          heap-size: 512M
+          disable-animations: true
+          script: SMOKE_HALVES=media bash ci/smoke.sh
+      # Run the tabs boot even when the media boot failed, so both halves' evidence
+      # lands in the artifact; the failed media step still fails the job.
+      - if: always()
+        uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
@@ -97,7 +115,7 @@ jobs:
           # fresh-process halves per locale in ci/smoke.sh.
           heap-size: 512M
           disable-animations: true
-          script: bash ci/smoke.sh
+          script: SMOKE_HALVES=tabs bash ci/smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

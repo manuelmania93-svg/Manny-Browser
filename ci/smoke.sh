@@ -78,7 +78,7 @@ run_suite() { # run_suite <language> <half> <class-filter>
 
 status=0
 for language in ${SMOKE_LOCALES:-en de}; do
-for half in media tabs; do
+for half in ${SMOKE_HALVES:-media tabs}; do
   case "$half" in
     media) filter="app.mannybrowser.AdBlockSmokeTest,app.mannybrowser.BrowserSmokeTest" ;;
     tabs)  filter="app.mannybrowser.TabGroupsTest,app.mannybrowser.TabScreenTest,app.mannybrowser.LauncherIconTest" ;;
