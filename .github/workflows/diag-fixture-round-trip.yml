@@ -1,0 +1,51 @@
+name: Diag Manny fixture HTTP round trip
+on:
+  push:
+    branches: [diag/fixture-round-trip]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    # Fresh emulator per suite avoids cross-suite WebView accumulation. Preserve all
+    # tests in both languages; launcher stays in its own boot with no ANR dismissal.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {locale: en, suite: tabs}
+          - {locale: de, suite: adblock}
+    env:
+      DIAG_LOCALE: ${{ matrix.locale }}
+      DIAG_SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n ci/smoke.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: manny-debug-apk
+          run-id: 49650040583
+          github-token: ${{ github.token }}
+          path: artifacts
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: ${{ (matrix.suite == 'tabs' || matrix.suite == 'launcher') && 'pixel_6' || 'Galaxy Nexus' }}
+          ram-size: 3072M
+          heap-size: 512M
+          disable-animations: true
+          script: bash ci/smoke.sh --probe-only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manny-fixture-probe-${{ matrix.locale }}-${{ matrix.suite }}
+          path: evidence/
