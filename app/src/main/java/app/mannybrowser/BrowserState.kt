@@ -1114,6 +1114,34 @@ class BrowserState(private val context: Context) {
         persistSession()
     }
 
+    /** Moves several tabs as one block, keeping their relative order, next to an anchor tab. */
+    fun moveTabs(tabIds: List<Long>, anchorTabId: Long, before: Boolean) {
+        val idSet = tabIds.toSet()
+        if (idSet.isEmpty() || anchorTabId in idSet) return
+        val ordered = tabs.map { it.id }.filter { it in idSet }
+        val anchorIdx = tabs.indexOfFirst { it.id == anchorTabId }
+        if (ordered.isEmpty() || anchorIdx < 0) return
+        val draggedBeforeAnchor = tabs.subList(0, anchorIdx).count { it.id in idSet }
+        val insert = (if (before) anchorIdx - draggedBeforeAnchor else anchorIdx - draggedBeforeAnchor + 1)
+            .coerceIn(0, tabs.size - ordered.size)
+        val currentId = tabs.getOrNull(currentTabIndex)?.id
+        val moving = tabs.filter { it.id in idSet }
+        tabs.removeAll { it.id in idSet }
+        tabs.addAll(insert.coerceIn(0, tabs.size), moving)
+        currentTabIndex = tabs.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        persistSession()
+    }
+
+    /** Moves a manual group within the manual-group section order shown in the tab overview. */
+    fun moveGroup(groupId: Long, targetGroupId: Long, before: Boolean) {
+        val from = tabGroups.indexOfFirst { it.id == groupId }
+        val to = tabGroups.indexOfFirst { it.id == targetGroupId }
+        if (from < 0 || to < 0 || from == to) return
+        val g = tabGroups.removeAt(from)
+        tabGroups.add(if (before) (if (from < to) to - 1 else to) else (if (from < to) to else to + 1), g)
+        persistSession()
+    }
+
     /** Creates a tab that belongs to the given manual group from the start and makes it current. */
     fun newTabInGroup(groupId: Long): Tab {
         val tab = newTab()

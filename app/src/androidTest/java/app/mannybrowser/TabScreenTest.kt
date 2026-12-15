@@ -222,6 +222,78 @@ class TabScreenTest {
     }
 
 
+    @Test fun dragCollapsedGroupOntoSingleTabCombines() {
+        val prefs = context.getSharedPreferences("manny", android.content.Context.MODE_PRIVATE)
+        val beforeMode = prefs.getBoolean("tab_overview_list", true)
+        val previousSession = prefs.getString("session", null)
+        BrowserState.sessionPersistenceEnabled = true
+        val titles = (1..8).map { "Combo fixture " + it.toString().padStart(2, '0') }
+        val seed = app.mannybrowser.data.Session(
+            titles.map { app.mannybrowser.data.SessionTab(null, it) },
+            listOf(app.mannybrowser.data.SessionGroup("Combo group", 0, listOf(0, 1, 2, 3))),
+            titles.lastIndex
+        )
+        try {
+            prefs.edit().putBoolean("tab_overview_list", true).commit()
+            app.mannybrowser.data.Stores(context).saveSession(seed)
+            launch()
+            tabs()
+            assertTrue("Collapsed group visible", visible("Combo group"))
+            val loose = "Combo fixture 07"
+            assertTrue("Loose tab visible", visible(loose))
+            val groupCard = boundsFromSnapshot("text", "Combo group", clickableParent = true)!!
+            val looseCard = boundsFromSnapshot("text", loose, clickableParent = true)!!
+            shot("group-drag-before")
+            holdAndDrag(groupCard.centerX(), groupCard.centerY(), looseCard.centerX(), looseCard.centerY())
+            device.waitForIdle(); Thread.sleep(1200)
+            shot("group-drag-after")
+            assertFalse("Old group card gone", device.hasObject(By.text("Combo group")))
+            assertFalse("Dropped-on tab no longer a loose card", device.hasObject(By.text(loose)))
+            val saved = app.mannybrowser.data.Stores(context).loadSession()!!
+            assertEquals("One combined group persisted", 1, saved.groups.size)
+            assertEquals("Combined group holds the tab plus all four members", 5, saved.groups[0].members.size)
+        } finally {
+            BrowserState.sessionPersistenceEnabled = false
+            prefs.edit().putBoolean("tab_overview_list", beforeMode).putString("session", previousSession).commit()
+        }
+    }
+
+    @Test fun dragGroupOntoGroupTopEdgeReordersSection() {
+        val prefs = context.getSharedPreferences("manny", android.content.Context.MODE_PRIVATE)
+        val beforeMode = prefs.getBoolean("tab_overview_list", true)
+        val previousSession = prefs.getString("session", null)
+        BrowserState.sessionPersistenceEnabled = true
+        val titles = (1..6).map { "Order fixture " + it.toString().padStart(2, '0') }
+        val seed = app.mannybrowser.data.Session(
+            titles.map { app.mannybrowser.data.SessionTab(null, it) },
+            listOf(
+                app.mannybrowser.data.SessionGroup("Order group A", 0, listOf(0, 1)),
+                app.mannybrowser.data.SessionGroup("Order group B", 1, listOf(2, 3))
+            ),
+            titles.lastIndex
+        )
+        try {
+            prefs.edit().putBoolean("tab_overview_list", true).commit()
+            app.mannybrowser.data.Stores(context).saveSession(seed)
+            launch()
+            tabs()
+            assertTrue("Group A visible", visible("Order group A"))
+            assertTrue("Group B visible", visible("Order group B"))
+            val cardA = boundsFromSnapshot("text", "Order group A", clickableParent = true)!!
+            val cardB = boundsFromSnapshot("text", "Order group B", clickableParent = true)!!
+            shot("group-reorder-before")
+            holdAndDrag(cardB.centerX(), cardB.centerY(), cardA.centerX(), cardA.top + 4)
+            device.waitForIdle(); Thread.sleep(1200)
+            shot("group-reorder-after")
+            val saved = app.mannybrowser.data.Stores(context).loadSession()!!
+            assertEquals("Group B moved before group A", listOf("Order group B", "Order group A"), saved.groups.map { it.name })
+            assertEquals("Both groups kept their members", listOf(2, 2), saved.groups.map { it.members.size })
+        } finally {
+            BrowserState.sessionPersistenceEnabled = false
+            prefs.edit().putBoolean("tab_overview_list", beforeMode).putString("session", previousSession).commit()
+        }
+    }
+
     @Test fun longListDragScrollsFromPinnedSearchAndPersistsExactInsertion() {
         val prefs = context.getSharedPreferences("manny", android.content.Context.MODE_PRIVATE)
         val beforeMode = prefs.getBoolean("tab_overview_list", true)

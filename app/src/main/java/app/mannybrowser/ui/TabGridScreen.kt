@@ -253,8 +253,13 @@ fun TabGridScreen(state: BrowserState) {
     /** List mode drop: onto a manual group adds to it; onto a tab's middle groups them;
      * onto a tab's top/bottom edge reorders; an auto group accepts reorder next to it. */
     fun dropListDragged(dk: String, hit: ListHit?) {
+        val draggedCard = cards.firstOrNull { it.key == dk } ?: return
+        if (draggedCard !is Card.Single) {
+            dropGroupCard(draggedCard, hit)
+            return
+        }
         val target = hit?.key
-        val dragged = cards.firstOrNull { it.key == dk } as? Card.Single ?: return
+        val dragged = draggedCard
         val draggedId = dragged.tab.id
         fun moveNear(anchorId: Long, before: Boolean) {
             if (draggedId == anchorId) return
@@ -282,6 +287,43 @@ fun TabGridScreen(state: BrowserState) {
                 }
             }
             null -> {}
+        }
+    }
+
+    /** List mode drop for a dragged GROUP card: manual-group edges reorder the manual
+     * section, a manual middle merges into it, a tab's middle combines them, and edges or
+     * auto groups move the dragged tabs as one block (v0.4.36). */
+    fun dropGroupCard(dragged: Card, hit: ListHit?) {
+        val ids = cardTabIds(dragged)
+        val dest = hit?.key?.let { tk -> cards.firstOrNull { it.key == tk } } ?: return
+        if (ids.isEmpty() || dest.key == dragged.key) return
+        when (dest) {
+            is Card.Manual -> {
+                val frac = hit.fraction
+                if (dragged is Card.Manual && dragged.group.id != dest.group.id && frac < 0.30f) {
+                    state.moveGroup(dragged.group.id, dest.group.id, before = true)
+                } else if (dragged is Card.Manual && dragged.group.id != dest.group.id && frac > 0.70f) {
+                    state.moveGroup(dragged.group.id, dest.group.id, before = false)
+                } else {
+                    state.addToGroup(dest.group.id, ids)
+                }
+            }
+            is Card.AutoGroup -> state.moveTabs(ids, dest.tabIds.first(), before = true)
+            is Card.Single -> {
+                val frac = hit.fraction
+                if (frac < 0.30f) {
+                    state.moveTabs(ids, dest.tab.id, before = true)
+                } else if (frac > 0.70f) {
+                    state.moveTabs(ids, dest.tab.id, before = false)
+                } else {
+                    val gid = state.tabGroups.firstOrNull { dest.tab.id in it.tabIds }?.id
+                    if (gid != null) state.addToGroup(gid, ids)
+                    else state.createGroup(
+                        app.mannybrowser.adblock.AdBlocker.hostOf(dest.tab.url) ?: "Group",
+                        state.tabGroups.size % GroupColors.size,
+                        (listOf(dest.tab.id) + ids).distinct())
+                }
+            }
         }
     }
 
@@ -399,13 +441,18 @@ fun TabGridScreen(state: BrowserState) {
                             val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                             val hit = listHit(overviewListState.layoutInfo, held.position) ?: return@awaitEachGesture
                             if (hit.key != start.key) return@awaitEachGesture
-                            val card = listCardsNow.firstOrNull { it.key == hit.key } as? Card.Single ?: return@awaitEachGesture
+                            val card = listCardsNow.firstOrNull { it.key == hit.key } ?: return@awaitEachGesture
                             val row = overviewListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == hit.key }
                                 ?: return@awaitEachGesture
                             held.consume()
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             listPointer = held.position
-                            listDrag = ListDrag(card.key, held.position.y - row.offset, card.tab.title.ifBlank { card.tab.url.orEmpty() })
+                            val dragTitle = when (card) {
+                                is Card.Single -> card.tab.title.ifBlank { card.tab.url.orEmpty() }
+                                is Card.AutoGroup -> card.site
+                                is Card.Manual -> card.group.name
+                            }
+                            listDrag = ListDrag(card.key, held.position.y - row.offset, dragTitle)
                             try {
                                 while (true) {
                                     val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
