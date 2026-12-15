@@ -139,4 +139,5 @@
         <item quantity="one">%d Gruppe</item>
         <item quantity="other">%d Gruppen</item>
     </plurals>
+    <string name="tab_history_save_failed">Die Sitzung konnte nicht gespeichert werden. Deine Tabs bleiben offen.</string>
 </resources>

@@ -15,7 +15,7 @@ class TabHistoryCodecTest {
     )
 
     @Test fun keepsOrderActiveTabAndGroupMembershipAfterRoundTrip() {
-        val entry = TabHistoryEntry("fixture", 10L, session)
+        val entry = TabHistoryEntry("fixture", 10L, session, looseTabs = listOf(1))
         assertEquals(listOf(entry), TabHistoryCodec.decode(TabHistoryCodec.encode(listOf(entry))))
     }
 

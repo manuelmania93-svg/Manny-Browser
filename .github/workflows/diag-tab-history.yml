@@ -1,4 +1,4 @@
-name: Validate Manny Tab History UI without capture trigger
+name: Validate Manny Tab History capture, restore and delete
 on:
   push:
     branches: [feat/tab-history]

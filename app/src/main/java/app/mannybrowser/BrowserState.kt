@@ -1164,7 +1164,15 @@ class BrowserState(private val context: Context) {
         persistSession()
     }
 
+    /** Only the explicit Close all action captures history. Preserve tabs if saving fails. */
     fun closeAllTabs() {
+        if (tabs.isNotEmpty() && !tabHistoryStore.add(TabHistoryEntry(
+                java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), currentSession(),
+                tabs.mapIndexedNotNull { i, tab -> i.takeIf { tab.id in autoGroupOptOut } }
+            ))) {
+            Toast.makeText(context, R.string.tab_history_save_failed, Toast.LENGTH_LONG).show()
+            return
+        }
         tabs.forEach { it.preview = null; it.webView.destroy() }
         tabs.clear()
         tabGroups.clear()
@@ -1199,7 +1207,8 @@ class BrowserState(private val context: Context) {
 
     /** Append restored tabs and keep every existing tab and group. Load only the selected tab. */
     fun reopenTabHistory(id: String) {
-        val snapshot = tabHistoryStore.entries().firstOrNull { it.id == id }?.session?.normalized() ?: return
+        val entry = tabHistoryStore.entries().firstOrNull { it.id == id } ?: return
+        val snapshot = entry.session.normalized()
         if (snapshot.tabs.isEmpty()) return
         val first = tabs.size
         restoringTabHistory = true
@@ -1211,6 +1220,7 @@ class BrowserState(private val context: Context) {
                     pendingUrl = saved.url
                 }
             }
+            entry.looseTabs.mapNotNull { restored.getOrNull(it)?.id }.forEach { autoGroupOptOut.add(it) }
             snapshot.groups.forEach { group ->
                 val members = group.members.mapNotNull { index -> restored.getOrNull(index)?.id }
                 if (members.isNotEmpty()) createGroup(group.name, group.colorIndex, members)
@@ -1223,16 +1233,16 @@ class BrowserState(private val context: Context) {
         persistSession()
     }
 
+    private fun currentSession() = app.mannybrowser.data.Session.of(
+        tabs = tabs.map { app.mannybrowser.data.SessionTab(it.url, it.title) },
+        tabIds = tabs.map { it.id },
+        groups = tabGroups.map { Triple(it.name, it.colorIndex, it.tabIds.toList()) },
+        current = currentTabIndex
+    )
+
     fun persistSession() {
         if (!sessionPersistenceEnabled || restoringTabHistory) return
-        stores.saveSession(
-            app.mannybrowser.data.Session.of(
-                tabs = tabs.map { app.mannybrowser.data.SessionTab(it.url, it.title) },
-                tabIds = tabs.map { it.id },
-                groups = tabGroups.map { Triple(it.name, it.colorIndex, it.tabIds.toList()) },
-                current = currentTabIndex
-            )
-        )
+        stores.saveSession(currentSession())
     }
 
     /**

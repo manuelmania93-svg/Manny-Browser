@@ -5,7 +5,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** A local snapshot, separate from the rolling session that Manny uses on startup. */
-data class TabHistoryEntry(val id: String, val savedAt: Long, val session: Session)
+data class TabHistoryEntry(
+    val id: String, val savedAt: Long, val session: Session,
+    val looseTabs: List<Int> = emptyList()
+)
 
 internal object TabHistoryCodec {
     fun encode(entries: List<TabHistoryEntry>): String = JSONArray().apply {
@@ -13,6 +16,7 @@ internal object TabHistoryCodec {
             val snapshot = entry.session.normalized()
             put(JSONObject().put("v", 1).put("id", entry.id).put("savedAt", entry.savedAt)
                 .put("current", snapshot.current)
+                .put("looseTabs", JSONArray(entry.looseTabs.filter { it in snapshot.tabs.indices }.distinct()))
                 .put("tabs", JSONArray().apply {
                     snapshot.tabs.forEach { tab ->
                         put(JSONObject().put("url", tab.url ?: JSONObject.NULL).put("title", tab.title))
@@ -48,7 +52,11 @@ internal object TabHistoryCodec {
                             (0 until members.length()).map { members.getInt(it) })
                     }
                 }
-                TabHistoryEntry(id, record.getLong("savedAt"), Session(tabs, groups, record.getInt("current")).normalized())
+                val loose = record.optJSONArray("looseTabs")?.let { array ->
+                    (0 until array.length()).map { array.optInt(it, -1) }.filter { it in tabs.indices }.distinct()
+                }.orEmpty()
+                TabHistoryEntry(id, record.getLong("savedAt"),
+                    Session(tabs, groups, record.getInt("current")).normalized(), loose)
             }.getOrNull()
         }.distinctBy { it.id }.sortedByDescending { it.savedAt }
     }
