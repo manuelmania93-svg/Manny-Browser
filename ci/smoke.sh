@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p evidence
+probe_only=${1:-}
+case "$probe_only" in ''|--probe-only) ;; *) exit 2 ;; esac
 if [[ "$DIAG_LOCALE" == de ]]; then
     # ADB root and property changes are confined to the disposable Google APIs AVD.
     # Reboot so the Android framework starts with a German default, not just an app override.
@@ -54,30 +56,23 @@ logger=$!
 ) > evidence/host-pressure.log 2>&1 &
 monitor=$!
 trap 'if [[ -n "$fixture" ]]; then kill "$fixture" || true; fi; kill "$logger" "$monitor" || true' EXIT
+# Resolve an existing Pixel Launcher ANR before opening the guest fixture path.
+if [[ "$DIAG_SUITE" == tabs || "$DIAG_SUITE" == launcher ]]; then
+    sleep 8
+    bash ci/launcher-health.sh "$DIAG_SUITE" evidence
+fi
 if [[ "$DIAG_SUITE" == launcher ]]; then
     echo 'Fixture not required by launcher test' | tee evidence/fixture-health.txt
 else
-    ready=false
-    for i in {1..12}; do
-        kill -0 "$fixture"
-        if timeout 5 adb shell "printf 'GET / HTTP/1.0\r\nHost: localhost\r\n\r\n' | toybox nc -w 2 127.0.0.1 8765" > evidence/guest-http.txt &&
-           grep -Eq '^HTTP/1\.[01] 200 ' evidence/guest-http.txt &&
-           grep -Fq '<title>Manny fixture</title>' evidence/guest-http.txt; then ready=true; break; fi
-        sleep 1
-    done
-    printf 'Fixture verified from emulator: %s\n' "$ready" | tee evidence/fixture-health.txt
-    [ "$ready" = true ]
+    kill -0 "$fixture"
+    bash ci/fixture-probe.sh evidence
 fi
-# App state and locale are fully prepared before the final focus probe.
+if [[ "$probe_only" == --probe-only ]]; then exit 0; fi
 if [[ "$DIAG_SUITE" == tabs ]]; then
-    sleep 8
-    bash ci/launcher-health.sh tabs evidence
     filter=app.mannybrowser.TabGroupsTest,app.mannybrowser.TabScreenTest
     expected=9
     launcher=true
 elif [[ "$DIAG_SUITE" == launcher ]]; then
-    sleep 8
-    bash ci/launcher-health.sh launcher evidence
     filter=app.mannybrowser.LauncherIconTest
     expected=1
     launcher=false
