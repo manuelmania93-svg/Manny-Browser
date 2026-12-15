@@ -89,8 +89,9 @@ jobs:
           ram-size: 4096M
           # Dalvik heap: default ~219 MB hit 10% free spawning WebView video pages and
           # the emulator died (run 49542557096 x2, evidence logcat GC lines). 512 MB
-          # fits easily in the 4 GB guest.
-          heap-size: 512M
+          # surfaced the true peak instead: app OOM at a 576 MB footprint in BOTH locale
+          # legs (run 49551154014). 768 MB covers the measured peak with headroom.
+          heap-size: 768M
           disable-animations: true
           script: bash ci/smoke.sh
       - uses: actions/upload-artifact@v4
