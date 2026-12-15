@@ -25,6 +25,9 @@ class BrowserSmokeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
+    @org.junit.Before
+    fun verifyRequestedLocale() = DiagnosticTestEnvironment.verifyLocale(context)
+
     private fun str(id: Int) = context.getString(id)
     private fun shot(name: String) {
         val language = context.resources.configuration.locales[0].language

@@ -26,6 +26,7 @@ class LauncherIconTest {
     @Test fun newIconAppearsInLauncherAndKeepsReleasedSigningIdentity() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val context = inst.targetContext
+        DiagnosticTestEnvironment.verifyLocale(context)
         val device = UiDevice.getInstance(inst)
         val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         val cert = MessageDigest.getInstance("SHA-256").digest(info.signingInfo!!.apkContentsSigners.single().toByteArray())

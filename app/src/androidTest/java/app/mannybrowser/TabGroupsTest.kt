@@ -23,6 +23,9 @@ class TabGroupsTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val context = inst.targetContext
     private val device = UiDevice.getInstance(inst)
+    @org.junit.Before
+    fun verifyRequestedLocale() = DiagnosticTestEnvironment.verifyLocale(context)
+
     private fun visible(text: String) = device.wait(Until.hasObject(By.text(text)), 15000)
     private fun boundsFromSnapshot(attribute: String, value: String, clickableParent: Boolean = false): android.graphics.Rect? {
         val bytes = java.io.ByteArrayOutputStream()
@@ -147,6 +150,7 @@ class TabGroupsTest {
     private fun open(url: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        DiagnosticTestEnvironment.clearConfirmedLauncherAnr(device)
         assertTrue("Page loaded for $url", device.wait(Until.hasObject(By.desc("Tabs")), 15000))
         Thread.sleep(1200)
     }

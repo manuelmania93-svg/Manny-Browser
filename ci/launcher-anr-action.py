@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 nodes = list(ET.parse(sys.argv[1]).iter('node'))
 titles = [n for n in nodes if n.get('package') == 'android' and n.get('resource-id') == 'android:id/alertTitle']
 buttons = [n for n in nodes if n.get('package') == 'android' and n.get('resource-id') == 'android:id/aerr_close']
-if len(titles) != 1 or titles[0].get('text') != "Pixel Launcher isn't responding" or len(buttons) != 1:
+if len(titles) != 1 or titles[0].get('text') not in {"Pixel Launcher isn't responding", "Pixel Launcher reagiert nicht"} or len(buttons) != 1:
     raise SystemExit('Unexpected ANR hierarchy; nothing dismissed')
 match = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', buttons[0].get('bounds', ''))
 if not match:
