@@ -23,6 +23,9 @@ class TabScreenTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val context = inst.targetContext
     private val device = UiDevice.getInstance(inst)
+    @org.junit.Before
+    fun verifyRequestedLocale() = DiagnosticTestEnvironment.verifyLocale(context)
+
     private fun str(id: Int, vararg args: Any) = context.getString(id, *args)
     private fun visible(text: String) = device.wait(Until.hasObject(By.text(text)), 15000)
     private fun goneDesc(desc: String) = device.wait(Until.gone(By.desc(desc)), 8000)
@@ -92,6 +95,7 @@ class TabScreenTest {
     private fun launch() {
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        DiagnosticTestEnvironment.clearConfirmedLauncherAnr(device)
         assertTrue(device.wait(Until.hasObject(By.desc("Tabs")), 20000))
     }
     private fun open(url: String) {
