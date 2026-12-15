@@ -250,6 +250,43 @@ fun TabGridScreen(state: BrowserState) {
         }
     }
 
+    /** List mode drop for a dragged GROUP card: manual-group edges reorder the manual
+     * section, a manual middle merges into it, a tab's middle combines them, and edges or
+     * auto groups move the dragged tabs as one block (v0.4.36). */
+    fun dropGroupCard(dragged: Card, hit: ListHit?) {
+        val ids = cardTabIds(dragged)
+        val dest = hit?.key?.let { tk -> cards.firstOrNull { it.key == tk } } ?: return
+        if (ids.isEmpty() || dest.key == dragged.key) return
+        when (dest) {
+            is Card.Manual -> {
+                val frac = hit.fraction
+                if (dragged is Card.Manual && dragged.group.id != dest.group.id && frac < 0.30f) {
+                    state.moveGroup(dragged.group.id, dest.group.id, before = true)
+                } else if (dragged is Card.Manual && dragged.group.id != dest.group.id && frac > 0.70f) {
+                    state.moveGroup(dragged.group.id, dest.group.id, before = false)
+                } else {
+                    state.addToGroup(dest.group.id, ids)
+                }
+            }
+            is Card.AutoGroup -> state.moveTabs(ids, dest.tabIds.first(), before = true)
+            is Card.Single -> {
+                val frac = hit.fraction
+                if (frac < 0.30f) {
+                    state.moveTabs(ids, dest.tab.id, before = true)
+                } else if (frac > 0.70f) {
+                    state.moveTabs(ids, dest.tab.id, before = false)
+                } else {
+                    val gid = state.tabGroups.firstOrNull { dest.tab.id in it.tabIds }?.id
+                    if (gid != null) state.addToGroup(gid, ids)
+                    else state.createGroup(
+                        app.mannybrowser.adblock.AdBlocker.hostOf(dest.tab.url) ?: "Group",
+                        state.tabGroups.size % GroupColors.size,
+                        (listOf(dest.tab.id) + ids).distinct())
+                }
+            }
+        }
+    }
+
     /** List mode drop: onto a manual group adds to it; onto a tab's middle groups them;
      * onto a tab's top/bottom edge reorders; an auto group accepts reorder next to it. */
     fun dropListDragged(dk: String, hit: ListHit?) {
@@ -287,43 +324,6 @@ fun TabGridScreen(state: BrowserState) {
                 }
             }
             null -> {}
-        }
-    }
-
-    /** List mode drop for a dragged GROUP card: manual-group edges reorder the manual
-     * section, a manual middle merges into it, a tab's middle combines them, and edges or
-     * auto groups move the dragged tabs as one block (v0.4.36). */
-    fun dropGroupCard(dragged: Card, hit: ListHit?) {
-        val ids = cardTabIds(dragged)
-        val dest = hit?.key?.let { tk -> cards.firstOrNull { it.key == tk } } ?: return
-        if (ids.isEmpty() || dest.key == dragged.key) return
-        when (dest) {
-            is Card.Manual -> {
-                val frac = hit.fraction
-                if (dragged is Card.Manual && dragged.group.id != dest.group.id && frac < 0.30f) {
-                    state.moveGroup(dragged.group.id, dest.group.id, before = true)
-                } else if (dragged is Card.Manual && dragged.group.id != dest.group.id && frac > 0.70f) {
-                    state.moveGroup(dragged.group.id, dest.group.id, before = false)
-                } else {
-                    state.addToGroup(dest.group.id, ids)
-                }
-            }
-            is Card.AutoGroup -> state.moveTabs(ids, dest.tabIds.first(), before = true)
-            is Card.Single -> {
-                val frac = hit.fraction
-                if (frac < 0.30f) {
-                    state.moveTabs(ids, dest.tab.id, before = true)
-                } else if (frac > 0.70f) {
-                    state.moveTabs(ids, dest.tab.id, before = false)
-                } else {
-                    val gid = state.tabGroups.firstOrNull { dest.tab.id in it.tabIds }?.id
-                    if (gid != null) state.addToGroup(gid, ids)
-                    else state.createGroup(
-                        app.mannybrowser.adblock.AdBlocker.hostOf(dest.tab.url) ?: "Group",
-                        state.tabGroups.size % GroupColors.size,
-                        (listOf(dest.tab.id) + ids).distinct())
-                }
-            }
         }
     }
 
