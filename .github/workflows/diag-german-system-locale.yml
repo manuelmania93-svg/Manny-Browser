@@ -1,7 +1,7 @@
-name: Diag Manny tabs locale and isolated browser media
+name: Diag Manny on German Android system locale
 on:
   push:
-    branches: [diag/tabs-locale-and-media]
+    branches: [diag/german-system-locale]
 permissions:
   contents: read
   actions: read
@@ -11,10 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: en-tabs
-            locale: en
-            suite: tabs
-            profile: pixel_6
           - label: de-tabs
             locale: de
             suite: tabs

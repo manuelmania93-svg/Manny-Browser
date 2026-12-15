@@ -1,6 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p evidence
+# ADB root and property changes are confined to the disposable Google APIs AVD.
+# Reboot so the Android framework starts with a German default, not just an app override.
+timeout 15 adb root | tee evidence/adb-root.txt
+timeout 30 adb wait-for-device
+timeout 10 adb shell setprop persist.sys.locale de-DE
+timeout 15 adb reboot
+timeout 80 adb wait-for-device
+booted=false
+for i in {1..35}; do
+    if [[ "$(timeout 4 adb shell getprop sys.boot_completed | tr -d '\r' || true)" == 1 ]]; then booted=true; break; fi
+    sleep 2
+done
+[ "$booted" = true ]
+timeout 10 adb shell input keyevent KEYCODE_WAKEUP
+timeout 10 adb shell wm dismiss-keyguard
+timeout 10 adb shell getprop persist.sys.locale | tee evidence/android-locale.txt
+grep -Eq '^de-DE[[:space:]]*$' evidence/android-locale.txt
+timeout 10 adb shell am get-config | tee evidence/android-config.txt
+grep -Eiq '(^|[- ,])de(-rDE|[- ,]|$)|b\+de\+DE' evidence/android-config.txt
 pkg=app.mannybrowser
 app=artifacts/candidate/app/build/outputs/apk/debug/app-debug.apk
 tests=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
