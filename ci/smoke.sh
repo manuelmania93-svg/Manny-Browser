@@ -63,27 +63,49 @@ run_until_complete() {
 
 result_ok() { grep -q 'OK (' "$1" && ! grep -q 'FAILURES\|INSTRUMENTATION_FAILED\|Process crashed' "$1"; }
 
+# One full-suite invocation rides the dalvik ceiling by the end of the run: the app
+# process accumulates across suites (adblock list reloads per launch, video fixtures)
+# and OOMs past the ~576 MiB cap in the LAST suite (run 49555950280, both locales).
+# Splitting into two filtered invocations per locale resets the process (pm clear)
+# between halves, so each half gets its own fresh heap.
+run_suite() { # run_suite <language> <half> <class-filter>
+  local language="$1" half="$2" filter="$3"
+  local out="evidence/instrumentation-$language-$half.txt"
+  run_until_complete "$language" "$out" "$filter" || return 1
+  if result_ok "$out"; then return 0; fi
+  return 2
+}
+
 status=0
 for language in ${SMOKE_LOCALES:-en de}; do
-  run_until_complete "$language" "evidence/instrumentation-$language.txt" || status=1
-  if ! result_ok "evidence/instrumentation-$language.txt"; then
+for half in media tabs; do
+  case "$half" in
+    media) filter="app.mannybrowser.AdBlockSmokeTest,app.mannybrowser.BrowserSmokeTest" ;;
+    tabs)  filter="app.mannybrowser.TabGroupsTest,app.mannybrowser.TabScreenTest,app.mannybrowser.LauncherIconTest" ;;
+  esac
+  out="evidence/instrumentation-$language-$half.txt"
+  rc=0
+  run_suite "$language" "$half" "$filter" || rc=$?
+  if [ "$rc" = 1 ]; then status=1; continue; fi
+  if [ "$rc" = 2 ]; then
     # Emulator input races flake individual methods at DIFFERENT steps run to
     # run (TabGroupsTest failed at a different assertion on the retry than on
     # the first pass). Re-run only the failed methods, in a fresh process with
     # cleared app data, up to two attempts; only a method failing every
     # attempt fails the job.
-    previous="evidence/instrumentation-$language.txt"
+    previous="$out"
     for attempt in 1 2; do
       retry=$( { sed -nE 's/^[0-9]+\) ([A-Za-z0-9_]+)\(([A-Za-z0-9_.]+)\)$/\2#\1/p' "$previous"; \
                  sed -nE 's/^Error in ([A-Za-z0-9_]+)\(([A-Za-z0-9_.]+)\):$/\2#\1/p' "$previous"; } | sort -u | paste -sd, -)
-      echo "retry attempt $attempt for failed methods: $retry" | tee -a "evidence/instrumentation-$language.txt"
+      echo "retry attempt $attempt for failed methods: $retry" | tee -a "$out"
       if [ -z "$retry" ]; then status=1; break; fi
-      previous="evidence/instrumentation-$language-retry$attempt.txt"
+      previous="evidence/instrumentation-$language-$half-retry$attempt.txt"
       run_until_complete "$language" "$previous" "$retry" || status=1
       if result_ok "$previous"; then break; fi
       if [ "$attempt" = 2 ]; then status=1; fi
     done
   fi
+done
 done
 # Bounded like every other adb call above: an offline emulator here once
 # burned the whole job to its timeout (run 48722389595).

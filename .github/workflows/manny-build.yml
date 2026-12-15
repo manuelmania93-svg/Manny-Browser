@@ -88,10 +88,11 @@ jobs:
           # 48802500703). 3 GB keeps headroom without starving the 7 GB runner.
           ram-size: 4096M
           # Dalvik heap: default ~219 MB hit 10% free spawning WebView video pages and
-          # the emulator died (run 49542557096 x2, evidence logcat GC lines). 512 MB
-          # surfaced the true peak instead: app OOM at a 576 MB footprint in BOTH locale
-          # legs (run 49551154014). 768 MB covers the measured peak with headroom.
-          heap-size: 768M
+          # the emulator died (run 49542557096 x2, evidence logcat GC lines). 512 MB is
+          # the effective cap raise (576 MiB growth limit; 768 MB does NOT go higher on
+          # this image, run 49555950280). The suite is additionally split into two
+          # fresh-process halves per locale in ci/smoke.sh.
+          heap-size: 512M
           disable-animations: true
           script: bash ci/smoke.sh
       - uses: actions/upload-artifact@v4
