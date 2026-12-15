@@ -92,7 +92,25 @@ class TabScreenTest {
     private fun launch() {
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        assertTrue(device.wait(Until.hasObject(By.desc("Tabs")), 20000))
+        val tabsFound = device.wait(Until.hasObject(By.desc("Tabs")), 20000)
+        if (!tabsFound) {
+            val dir = File(context.getExternalFilesDir(null), "manny-evidence").apply { mkdirs() }
+            val prefix = "tabs-launch-missing-${android.os.SystemClock.uptimeMillis()}"
+            fun recordFailure(part: String, capture: () -> Unit) {
+                runCatching(capture).onFailure { error ->
+                    android.util.Log.w("MannyStartupDiag", "Could not capture $part", error)
+                }
+            }
+            recordFailure("pixels") { device.takeScreenshot(File(dir, "$prefix.png")) }
+            recordFailure("hierarchy") { device.dumpWindowHierarchy(File(dir, "$prefix.xml")) }
+            recordFailure("activity") {
+                File(dir, "$prefix-activities.txt").writeText(device.executeShellCommand("dumpsys activity activities"))
+            }
+            recordFailure("window") {
+                File(dir, "$prefix-windows.txt").writeText(device.executeShellCommand("dumpsys window"))
+            }
+        }
+        assertTrue(tabsFound)
     }
     private fun open(url: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity::class.java)
