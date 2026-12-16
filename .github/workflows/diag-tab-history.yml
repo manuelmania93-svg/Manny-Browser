@@ -1,7 +1,7 @@
 name: Validate Manny Tab History capture, restore and delete
 on:
   push:
-    branches: [feat/tab-history]
+    branches: [diag/tab-history-only]
 permissions:
   contents: read
   actions: read
