@@ -52,15 +52,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Type','text/html; charset=utf-8')
         elif self.path == '/notifications':
             payload=b'''<!doctype html><meta name="viewport" content="width=device-width"><h1>Manny notification fixture</h1>
-            <p><a href="/notification.txt">Get notification test file</a></p>
+            <p><a href="/notification.bin">Get notification test file</a></p>
             <p><a href="/notification.m3u8">Get notification test stream</a></p>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
-        elif self.path == '/notification.txt':
+        elif self.path == '/notification.bin':
             payload=b'Manny Browser notification test file\n' * 256
             self.send_response(200)
             self.send_header('Content-Type','application/octet-stream')
-            self.send_header('Content-Disposition','attachment; filename=manny-notification.txt')
+            self.send_header('Content-Disposition','attachment; filename=manny-notification.bin')
         elif self.path == '/notification.m3u8':
             payload=b'#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\n/notification.ts\n#EXT-X-ENDLIST\n'
             self.send_response(200)
@@ -163,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length',str(len(payload)))
         self.end_headers()
         try:
-            if self.path in ('/notification.txt','/notification.ts'):
+            if self.path in ('/notification.bin','/notification.ts'):
                 # Hand WebView enough bytes to recognize the attachment immediately, but
                 # keep the subsequent real DownloadManager / stream job active for the start assertion.
                 self.wfile.write(payload[:2048])

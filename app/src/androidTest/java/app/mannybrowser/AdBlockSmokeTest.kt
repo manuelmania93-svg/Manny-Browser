@@ -219,7 +219,7 @@ class AdBlockSmokeTest {
     fun popupWindowDownloadStartsWithoutAsk() {
         launchFresh()
         try {
-            open("http://localhost:8765/popup-download")
+            openUntil("http://localhost:8765/popup-download", "Popup download fixture")
             assertTrue("fixture must load", visible("Popup download fixture"))
             click("Get file")
             assertTrue("download from a script-opened window must start without answering a question",
@@ -442,8 +442,8 @@ class AdBlockSmokeTest {
         try {
             open("http://localhost:8765/notifications")
             click("Get notification test file")
-            assertDownloadNotice(R.string.download_notification_started, "manny-notification.txt")
-            assertDownloadNotice(R.string.download_notification_finished, "manny-notification.txt")
+            assertDownloadNotice(R.string.download_notification_started, "manny-notification.bin")
+            assertDownloadNotice(R.string.download_notification_finished, "manny-notification.bin")
             click("Get notification test stream")
             assertDownloadNotice(R.string.download_notification_started, "notification")
             assertDownloadNotice(R.string.download_notification_finished, "notification.mp4")
