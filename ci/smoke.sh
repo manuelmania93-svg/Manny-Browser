@@ -90,6 +90,16 @@ elif [[ "$DIAG_SUITE" == adblock ]]; then
 elif [[ "$DIAG_SUITE" == browser ]]; then
     filter=app.mannybrowser.BrowserSmokeTest
     expected=9
+    case "${DIAG_BROWSER_SHARD:-}" in
+        address-media)
+            filter=app.mannybrowser.BrowserSmokeTest#addressViewDoubleTapStarAndBack,app.mannybrowser.BrowserSmokeTest#mediaDownloaderListsAndDownloads
+            expected=2
+            ;;
+        other)
+            filter=app.mannybrowser.BrowserSmokeTest#fullscreenBackStandalone,app.mannybrowser.BrowserSmokeTest#shortcutsFormsAndPersistence,app.mannybrowser.BrowserSmokeTest#favoriteTileAppearsOnStartPageWithIcon
+            expected=3
+            ;;
+    esac
     launcher=false
 else
     exit 2
