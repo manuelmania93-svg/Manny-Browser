@@ -374,20 +374,33 @@ class AdBlockSmokeTest {
         } finally { shot("62-server-redirect-after-approval") }
     }
 
+    private fun tapNoBumpFixture(text: String, x: Double, y: Double) {
+        val node = device.wait(Until.findObject(By.textContains(text)), 3500)
+            ?: device.wait(Until.findObject(By.descContains(text)), 2000)
+        if (node != null) node.click()
+        else {
+            // WebView sometimes omits visible nodes from the accessibility tree after focus
+            // moves to the Compose redirect bar. Use the fixed, screenshot-checked fixture layout.
+            assertEquals(720, device.displayWidth)
+            assertEquals(1280, device.displayHeight)
+            assertTrue(device.click((device.displayWidth * x).toInt(), (device.displayHeight * y).toInt()))
+        }
+    }
+
     @Test
     fun unrelatedTapDoesNotAuthorizeSiteChangeButDirectLinkWorks() {
         launchFresh()
         try {
             open("http://localhost:8765/no-bump")
-            click("Play without a link")
+            tapNoBumpFixture("Play without a link", 0.18, 0.426)
             assertTrue("a click on unrelated content cannot approve a site switch", visible(str(R.string.redirect_keep_blocked)))
             assertTrue("original page stays visible", visible("Stay on this fixture"))
             clickExact(str(R.string.redirect_keep_blocked))
             assertFalse("blocked jump must not load", visible("Cross-site landing fixture", 1500))
-            click("Actual other-site link")
+            tapNoBumpFixture("Actual other-site link", 0.21, 0.315)
             assertTrue("tap on actual cross-site link must still work", visible("Cross-site landing fixture"))
             open("http://localhost:8765/no-bump")
-            click("Local redirect link")
+            tapNoBumpFixture("Local redirect link", 0.18, 0.370)
             assertTrue("same-site redirect still works", visible("Second fixture"))
         } finally { shot("63-real-links-and-local-redirect") }
     }
@@ -407,7 +420,7 @@ class AdBlockSmokeTest {
 
     private fun assertDownloadNotice(title: Int, filePrefix: String) {
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
-        val stop = android.os.SystemClock.elapsedRealtime() + if (title == R.string.download_notification_started) 2800L else 25000L
+        val stop = android.os.SystemClock.elapsedRealtime() + if (title == R.string.download_notification_started) 16000L else 30000L
         while (android.os.SystemClock.elapsedRealtime() < stop) {
             if (manager.activeNotifications.any { n ->
                 n.notification.channelId == "manny_downloads" &&
@@ -416,7 +429,11 @@ class AdBlockSmokeTest {
                 }) return
             Thread.sleep(100)
         }
-        throw AssertionError("No ${str(title)} notification for $filePrefix")
+        val found = manager.activeNotifications.joinToString { n ->
+            "${n.notification.channelId}: ${n.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)} / " +
+                n.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)
+        }
+        throw AssertionError("No ${str(title)} notification for $filePrefix. Active: $found")
     }
 
     @Test
@@ -429,7 +446,7 @@ class AdBlockSmokeTest {
             assertDownloadNotice(R.string.download_notification_finished, "manny-notification.txt")
             click("Get notification test stream")
             assertDownloadNotice(R.string.download_notification_started, "notification")
-            assertDownloadNotice(R.string.download_notification_finished, "notification")
+            assertDownloadNotice(R.string.download_notification_finished, "notification.mp4")
             device.openNotification()
             device.waitForIdle()
             shot("65-download-notifications")

@@ -1,5 +1,6 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import struct, zlib, time
+from pathlib import Path
 def _png(w, h):
     raw = b''.join(b'\x00' + b'\x30\x60\xc0' * w for _ in range(h))
     def chunk(t, d):
@@ -66,9 +67,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Type','application/vnd.apple.mpegurl')
             self.send_header('Content-Disposition','attachment; filename=manny-notification.m3u8')
         elif self.path == '/notification.ts':
-            # The stream path preserves raw TS when its neutral fixture cannot be muxed.
-            # Test the notification and successful save, not the media decoder.
-            payload=b'Manny notification neutral stream bytes\n' * 32
+            payload=(Path(__file__).parent / 'fixtures' / 'manny-notification.ts').read_bytes()
             self.send_response(200)
             self.send_header('Content-Type','video/mp2t')
         elif self.path == '/media-test':
@@ -163,9 +162,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Type','text/html; charset=utf-8')
         self.send_header('Content-Length',str(len(payload)))
         self.end_headers()
-        if self.path in ('/notification.txt','/notification.ts'):
-            time.sleep(4)  # Keep the start notification active long enough to assert it.
         try:
+            if self.path in ('/notification.txt','/notification.ts'):
+                # Hand WebView enough bytes to recognize the attachment immediately, but
+                # keep the subsequent real DownloadManager / stream job active for the start assertion.
+                self.wfile.write(payload[:2048])
+                self.wfile.flush()
+                time.sleep(8)
+                payload = payload[2048:]
             self.wfile.write(payload)
         except (BrokenPipeError, ConnectionResetError):
             pass  # WebView stops reading attachments when handing them to DownloadManager.
