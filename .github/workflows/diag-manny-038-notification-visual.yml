@@ -1,0 +1,46 @@
+name: Manny 0.4.38 notification shade verification
+on:
+  push:
+    branches: [diag/manny-038-notification-visual]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  notification-visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Fetch and verify the exact signed candidate and its test APK
+        run: |
+          set -euo pipefail
+          gh run download 51391679043 -n manny-debug-apk -D artifacts
+          echo '1916a46658bfe80a13a0ce465de7e669bb904ffa4c710b16a5b5f0c96bf002b7  artifacts/app/build/outputs/apk/debug/app-debug.apk' | sha256sum -c
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: 'Galaxy Nexus'
+          ram-size: 3072M
+          disable-animations: true
+          script: bash ci/notification-visual.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: notification-shade-build-234
+          path: evidence/
