@@ -74,7 +74,7 @@ fun MenuSheet(state: BrowserState) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (hasPage) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    IconButton(onClick = close { tab?.webView?.goForward() }, enabled = tab?.webView?.canGoForward() == true) {
+                    IconButton(onClick = close { state.stepHistory(1) }, enabled = tab?.webView?.canGoForward() == true) {
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
                     }
                     IconButton(onClick = close { state.toggleBookmark() }) {

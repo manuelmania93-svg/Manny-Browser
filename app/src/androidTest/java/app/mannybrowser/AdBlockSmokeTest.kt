@@ -87,7 +87,7 @@ class AdBlockSmokeTest {
     /** Seed tiny deterministic filter lists so no network download is needed. */
     private fun seedFilters() {
         val dir = File(context.filesDir, "filters").apply { mkdirs() }
-        File(dir, "easylist.txt").writeText("||10.0.2.2^\n##.ad-banner\n/ad-path/banner\$script\nlocalhost##.sponsor-box\n")
+        File(dir, "easylist.txt").writeText("||10.0.2.2^\n##.ad-banner\n/ad-path/banner\$script\nlocalhost##.sponsor-box\n/popup-ad-target\$popup,domain=localhost\n")
         File(dir, "easyprivacy.txt").writeText("! fixture\n")
         File(dir, "updated-at").writeText(System.currentTimeMillis().toString())
         File(dir, "lists-version").writeText(app.mannybrowser.adblock.FilterLists.LISTS_VERSION)
@@ -357,6 +357,83 @@ class AdBlockSmokeTest {
             assertFalse("redirect target must not load", visible("Popup landing", 1500))
             shot("60-redirect-blocked")
         } finally { shot("69-redirect-final") }
+    }
+
+    @Test
+    fun crossSiteServerRedirectWaitsForExplicitAllow() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/no-bump")
+            click("Follow redirects")
+            assertTrue("server redirect must be held", visible(str(R.string.redirect_allow_once)))
+            assertTrue("original page must remain until approval", visible("Stay on this fixture"))
+            assertFalse("server redirect must not land by itself", visible("Cross-site landing fixture", 1500))
+            shot("61-server-redirect-held")
+            clickExact(str(R.string.redirect_allow_once))
+            assertTrue("Allow once must visit the target", visible("Cross-site landing fixture"))
+        } finally { shot("62-server-redirect-after-approval") }
+    }
+
+    @Test
+    fun unrelatedTapDoesNotAuthorizeSiteChangeButDirectLinkWorks() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/no-bump")
+            click("Play without a link")
+            assertTrue("a click on unrelated content cannot approve a site switch", visible(str(R.string.redirect_keep_blocked)))
+            assertTrue("original page stays visible", visible("Stay on this fixture"))
+            clickExact(str(R.string.redirect_keep_blocked))
+            assertFalse("blocked jump must not load", visible("Cross-site landing fixture", 1500))
+            click("Actual other-site link")
+            assertTrue("tap on actual cross-site link must still work", visible("Cross-site landing fixture"))
+            open("http://localhost:8765/no-bump")
+            click("Local redirect link")
+            assertTrue("same-site redirect still works", visible("Second fixture"))
+        } finally { shot("63-real-links-and-local-redirect") }
+    }
+
+    @Test
+    fun popupOnlyRuleBlocksWindowButNotNormalLink() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/popup-ad-test")
+            click("Open filtered popup")
+            assertFalse("popup-only destination must not show", visible("Normal page fixture", 1800))
+            assertFalse("blocked ad must not ask to open", visible(str(R.string.popup_ask_yes), 1200))
+            click("Visit the page directly")
+            assertTrue("popup-only rule must not apply to ordinary navigation", visible("Normal page fixture"))
+        } finally { shot("64-popup-filter-scope") }
+    }
+
+    private fun assertDownloadNotice(title: Int, filePrefix: String) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val stop = android.os.SystemClock.elapsedRealtime() + if (title == R.string.download_notification_started) 2800L else 25000L
+        while (android.os.SystemClock.elapsedRealtime() < stop) {
+            if (manager.activeNotifications.any { n ->
+                n.notification.channelId == "manny_downloads" &&
+                    n.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() == str(title) &&
+                    n.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()?.startsWith(filePrefix) == true
+                }) return
+            Thread.sleep(100)
+        }
+        throw AssertionError("No ${str(title)} notification for $filePrefix")
+    }
+
+    @Test
+    fun androidDownloadManagerAndStreamPostStartAndFinish() {
+        launchFresh()
+        try {
+            open("http://localhost:8765/notifications")
+            click("Get notification test file")
+            assertDownloadNotice(R.string.download_notification_started, "manny-notification.txt")
+            assertDownloadNotice(R.string.download_notification_finished, "manny-notification.txt")
+            click("Get notification test stream")
+            assertDownloadNotice(R.string.download_notification_started, "notification")
+            assertDownloadNotice(R.string.download_notification_finished, "notification")
+            device.openNotification()
+            device.waitForIdle()
+            shot("65-download-notifications")
+        } finally { device.pressBack() }
     }
 
     /** Real lists end to end: download all sources, compile, block a known ad URL. Timing goes to the evidence folder. */

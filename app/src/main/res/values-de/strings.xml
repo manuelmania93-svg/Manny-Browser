@@ -140,4 +140,7 @@
         <item quantity="other">%d Gruppen</item>
     </plurals>
     <string name="tab_history_save_failed">Die Sitzung konnte nicht gespeichert werden. Deine Tabs bleiben offen.</string>
+    <string name="download_notification_started">Download gestartet</string>
+    <string name="download_notification_finished">Download abgeschlossen</string>
+    <string name="download_notification_failed">Download fehlgeschlagen</string>
 </resources>

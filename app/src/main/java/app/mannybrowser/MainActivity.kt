@@ -1,10 +1,13 @@
 package app.mannybrowser
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -14,14 +17,37 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.mannybrowser.ui.BrowserScreen
+import app.mannybrowser.download.DownloadNotifications
 
 class MainActivity : ComponentActivity() {
     private lateinit var state: BrowserState
+    private val waitingDownloads = mutableListOf<() -> Unit>()
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        val ready = waitingDownloads.toList()
+        waitingDownloads.clear()
+        ready.forEach { it() }
+    }
+
+    private fun withDownloadNotifications(start: () -> Unit) {
+        val promptState = getSharedPreferences("manny_notification_prompt", MODE_PRIVATE)
+        if (waitingDownloads.isNotEmpty()) {
+            waitingDownloads.add(start)
+        } else if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !promptState.getBoolean("asked", false) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) {
+            waitingDownloads.add(start)
+            promptState.edit().putBoolean("asked", true).apply()
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            start()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
-        state = BrowserState(this)
+        state = BrowserState(this, ::withDownloadNotifications)
         if (!state.restoreSession()) state.newTab()
         state.initAdBlock()
         handleIntent(intent)
@@ -67,8 +93,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            intent.dataString?.let { state.openInNewTab(it) }
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.dataString?.let { state.openInNewTab(it) }
+            DownloadNotifications.OPEN_DOWNLOADS -> state.overlay = Overlay.DOWNLOADS
         }
     }
 

@@ -83,7 +83,7 @@ class AdBlocker {
      * @param possibleTypes TYPE_* bits the request could be (see [guessTypes]); the
      * default accepts every rule that is not limited to a type the request cannot be.
      */
-    fun shouldBlock(pageUrl: String?, requestUrl: String, possibleTypes: Int = TYPE_ANY): Boolean {
+    fun shouldBlock(pageUrl: String?, requestUrl: String, possibleTypes: Int = WEB_RESOURCE_TYPES): Boolean {
         val c = compiled ?: return false
         val url = requestUrl.lowercase()
         val reqHost = hostOf(url) ?: return false
@@ -214,6 +214,7 @@ class AdBlocker {
         const val TYPE_DOCUMENT = 2048
         const val TYPE_POPUP = 4096
         const val TYPE_ANY = 0x7FFFFFFF
+        private const val WEB_RESOURCE_TYPES = 0x7FFFEFFF
 
         private const val SCRIPTISH = TYPE_SCRIPT or TYPE_XHR or TYPE_OTHER or TYPE_PING
 
@@ -253,8 +254,19 @@ class AdBlocker {
         )
 
         /** Guess which resource types a sub-resource request can be (the WebView does not tell us). */
-        fun guessTypes(url: String, accept: String?, isMainFrame: Boolean): Int {
+        fun guessTypes(url: String, accept: String?, isMainFrame: Boolean, fetchDestination: String? = null): Int {
             if (isMainFrame) return TYPE_DOCUMENT
+            // Use Chromium's declared destination before falling back to file suffix / Accept.
+            // In particular, ad iframes commonly load extensionless URLs with generic Accept.
+            when (fetchDestination?.lowercase()) {
+                "iframe", "frame", "fencedframe" -> return TYPE_SUBDOCUMENT
+                "script", "worker", "sharedworker", "serviceworker" -> return TYPE_SCRIPT
+                "image" -> return TYPE_IMAGE
+                "style" -> return TYPE_STYLESHEET
+                "font" -> return TYPE_FONT
+                "audio", "video", "track" -> return TYPE_MEDIA
+                "embed", "object" -> return TYPE_OBJECT
+            }
             val path = url.substringBefore('?').substringBefore('#').lowercase()
             val ext = path.substringAfterLast('.', "")
             when (ext) {
@@ -435,11 +447,7 @@ class AdBlocker {
                     var types = 0
                     if (typeInclude != 0) types = typeInclude
                     if (typeExclude != 0) types = (if (types == 0) TYPE_ANY else types) and typeExclude.inv()
-                    // popup-only rules cannot be evaluated on sub-resource requests
-                    if (types != 0) {
-                        types = types and TYPE_POPUP.inv()
-                        if (types == 0) continue
-                    }
+                    if ((typeInclude != 0 || typeExclude != 0) && types == 0) continue
 
                     // @@||site^$document: whole site allowed
                     if (exception && (typeInclude and TYPE_DOCUMENT) != 0) {

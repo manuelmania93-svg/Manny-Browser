@@ -140,4 +140,7 @@
         <item quantity="other">%d groups</item>
     </plurals>
     <string name="tab_history_save_failed">Could not save this session. Your tabs were kept open.</string>
+    <string name="download_notification_started">Download started</string>
+    <string name="download_notification_finished">Download complete</string>
+    <string name="download_notification_failed">Download failed</string>
 </resources>

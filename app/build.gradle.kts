@@ -21,7 +21,7 @@ android {
         versionCode = maxOf(stampedVersionCode, 2)
         // Semantic version. Every merge intended to produce a release bumps this; the
         // publish job skips cleanly when the tag exists.
-        versionName = "0.4.2"
+        versionName = "0.4.38-test"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

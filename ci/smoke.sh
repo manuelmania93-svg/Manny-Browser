@@ -31,6 +31,7 @@ sha256sum "$app" "$tests" | tee evidence/apks.sha256
 adb install -r "$app"
 adb install -r "$tests"
 adb shell pm clear "$pkg"
+adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS
 adb shell cmd locale set-app-locales "$pkg" --user 0 --locales "$DIAG_LOCALE"
 adb shell cmd locale get-app-locales "$pkg" --user 0 | tee evidence/locale-readback.txt
 grep -Fq "[$DIAG_LOCALE]" evidence/locale-readback.txt
@@ -84,7 +85,7 @@ elif [[ "$DIAG_SUITE" == launcher ]]; then
     launcher=false
 elif [[ "$DIAG_SUITE" == adblock ]]; then
     filter=app.mannybrowser.AdBlockSmokeTest
-    expected=11
+    expected=15
     launcher=false
 elif [[ "$DIAG_SUITE" == browser ]]; then
     filter=app.mannybrowser.BrowserSmokeTest

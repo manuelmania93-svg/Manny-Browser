@@ -96,7 +96,7 @@ fun BrowserScreen(state: BrowserState) {
             // Back while editing the URL cancels the edit (Chrome-style) instead of
             // navigating the page away - Delete in the double-tap menu focuses the field.
             addressFocused -> focusManager.clearFocus()
-            tab?.webView?.canGoBack() == true && tab.url != null -> tab.webView.goBack()
+            tab?.webView?.canGoBack() == true && tab.url != null -> state.stepHistory(-1)
             tab?.url != null -> state.goHome()
             state.tabs.size > 1 -> state.closeTab(state.currentTabIndex)
         }
@@ -260,10 +260,10 @@ fun BrowserScreen(state: BrowserState) {
                     Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { tab?.webView?.goBack() }, enabled = tab?.webView?.canGoBack() == true) {
+                    IconButton(onClick = { state.stepHistory(-1) }, enabled = tab?.webView?.canGoBack() == true) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                    IconButton(onClick = { tab?.webView?.goForward() }, enabled = tab?.webView?.canGoForward() == true) {
+                    IconButton(onClick = { state.stepHistory(1) }, enabled = tab?.webView?.canGoForward() == true) {
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
                     }
                     IconButton(onClick = { state.goHome() }) {

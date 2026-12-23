@@ -33,6 +33,9 @@ import app.mannybrowser.data.TabHistoryEntry
 import app.mannybrowser.data.TabHistoryStore
 import app.mannybrowser.adblock.AdBlocker
 import app.mannybrowser.adblock.FilterLists
+import app.mannybrowser.adblock.NavigationGuard
+import app.mannybrowser.adblock.PopupPolicy
+import app.mannybrowser.download.DownloadNotifications
 import app.mannybrowser.update.AppUpdate
 import app.mannybrowser.update.UpdateState
 import kotlinx.coroutines.CoroutineScope
@@ -58,13 +61,15 @@ class Tab(val id: Long, val webView: WebView) {
     /** Opened via window.open / target=_blank. Auto-closed when its load is ad-blocked or it stays
      *  about:blank; cleared once real content finishes loading so legit popups become normal tabs. */
     var isPopup: Boolean = false
-    /** One-shot: a held redirect target the user chose to allow; skips the redirect checks once. */
-    var allowOnceUrl: String? = null
+    /** Last top-level URL approved by browser input or the navigation gate. */
+    @Volatile var approvedPage: String? = null
+    /** Only the first redirect question from one page is shown. */
+    var redirectOffered = false
     /** Pull-to-refresh: set by the swipe container while a gesture reload is in flight;
      *  fired (and cleared) when the reloaded page finishes so the spinner can hide. */
     var refreshDoneListener: (() -> Unit)? = null
-    /** Site of the link the user actually tapped to open this window; the first page must land there. */
-    @Volatile var expectedDomain: String? = null
+    /** Exact destination of the visible link tapped to create this popup shell. */
+    @Volatile var tappedPopupLink: String? = null
     /** A popup shell already probed and found to be a download; do not probe or close it twice. */
     @Volatile var downloadProbed: Boolean = false
     /** Scripts strict mode blocked on the current page; reset when a new page starts. */
@@ -79,6 +84,7 @@ class Tab(val id: Long, val webView: WebView) {
     @Volatile var sameTabSteal: Boolean = false
     @Volatile var heldUrl: String? = null
     var openerTabId: Long = -1L
+    @Volatile var openerPage: String? = null
 }
 
 /** A script-opened window waiting for Yes / No. */
@@ -97,7 +103,10 @@ class TabGroup(val id: Long, name: String, colorIndex: Int, members: List<Long>)
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-class BrowserState(private val context: Context) {
+class BrowserState(
+    private val context: Context,
+    private val withDownloadNotifications: (() -> Unit) -> Unit = { it() }
+) {
     val stores = Stores(context)
     val favicons = app.mannybrowser.data.FaviconStore(context)
     /** Bumped whenever a favicon is saved so start-page tiles reload their icon. */
@@ -225,7 +234,7 @@ class BrowserState(private val context: Context) {
     fun allowPendingRedirect() {
         val p = pendingRedirect ?: return
         pendingRedirect = null
-        tabs.firstOrNull { it.id == p.tabId }?.let { it.allowOnceUrl = p.url; it.webView.loadUrl(p.url) }
+        currentTab?.takeIf { it.id == p.tabId }?.let { loadChosenUrl(it, p.url) }
     }
 
     fun keepRedirectBlocked() { pendingRedirect = null }
@@ -251,8 +260,7 @@ class BrowserState(private val context: Context) {
         val child = tabs.firstOrNull { it.id == p.tabId } ?: return
         child.heldPopup = false
         child.heldUrl = null
-        child.allowOnceUrl = p.url
-        child.webView.loadUrl(p.url)
+        loadChosenUrl(child, p.url)
         val opener = tabs.indexOfFirst { it.id == child.openerTabId }
         if (!background) {
             activateTab(tabs.indexOfFirst { it.id == child.id })
@@ -272,6 +280,11 @@ class BrowserState(private val context: Context) {
         return true
     }
 
+    private fun isAdPopup(from: String?, target: String, host: String?): Boolean =
+        adBlockEnabled && !isBlockerPaused(from) && (PopupPolicy.isRedirectHost(host) ||
+            PopupPolicy.isClickTrackerUrl(target) || adBlocker.shouldBlock(from, target, AdBlocker.TYPE_POPUP) ||
+            adBlocker.shouldBlock(from, target, AdBlocker.TYPE_DOCUMENT))
+
     private fun onPopupBlocked() {
         val now = System.currentTimeMillis()
         if (now - lastPopupToast < 2500) return
@@ -281,7 +294,7 @@ class BrowserState(private val context: Context) {
 
     /** Enqueue a file with the system DownloadManager, with the page's cookies and user agent. */
     private fun startDownload(dlUrl: String, userAgent: String? = null, contentDisposition: String? = null,
-                              mimeType: String? = null, showToast: Boolean = false, referer: String? = null) {
+                              mimeType: String? = null, referer: String? = null) {
         // Video hosts (LuluStream, Doodstream-style) hand out the HLS playlist itself as the
         // "download": saving that 2 KB text file is useless. Route playlists to the stream
         // downloader, which fetches the segments and saves one MP4.
@@ -306,9 +319,7 @@ class BrowserState(private val context: Context) {
             val name = URLUtil.guessFileName(dlUrl, contentDisposition, mimeType)
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             req.setTitle(name)
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            if (showToast) Toast.makeText(context, "Downloading $name", Toast.LENGTH_SHORT).show()
+            enqueueDownload(req, name)
         } catch (_: Exception) { Toast.makeText(context, "Download could not be started", Toast.LENGTH_LONG).show() }
     }
 
@@ -360,7 +371,7 @@ class BrowserState(private val context: Context) {
                     if (dl != null) {
                         if (tabs.none { it.id == tab.id }) return@post
                         if (pendingPopup?.tabId == tab.id) pendingPopup = null
-                        startDownload(url, contentDisposition = dl.first, mimeType = dl.second, showToast = true, referer = openerUrl)
+                        startDownload(url, contentDisposition = dl.first, mimeType = dl.second, referer = openerUrl)
                         // Silent close: this shell was a download, not a blocked popup.
                         val idx = tabs.indexOfFirst { it.id == tab.id }
                         if (idx >= 0) closeTab(idx)
@@ -399,6 +410,12 @@ class BrowserState(private val context: Context) {
         hlsJobs.add(0, job)
         val ua = tab?.webView?.settings?.userAgentString ?: ""
         val referer = m.referer
+        withDownloadNotifications { runStream(m, tab, name, job, ua, referer) }
+    }
+
+    private fun runStream(m: app.mannybrowser.media.FoundMedia, tab: Tab?, name: String,
+                          job: app.mannybrowser.media.HlsJob, ua: String, referer: String?) {
+        val tag = DownloadNotifications.startStream(context, name)
         hlsScope.launch {
             try {
                 val dl = app.mannybrowser.media.HlsDownloader(context, ua, referer) { u -> CookieManager.getInstance().getCookie(u) }
@@ -409,12 +426,16 @@ class BrowserState(private val context: Context) {
                 res.savedUri?.let { stores.addStreamDone(app.mannybrowser.data.DoneStream(res.fileName, it, res.size, System.currentTimeMillis(), res.mime, job.host)) }
                 // Hide the playlists this stream was built from (variants, audio) from the page list.
                 mediaHandler.post {
+                    DownloadNotifications.finishStream(context, tag, res.fileName, R.string.download_notification_finished)
                     tab?.foundMedia?.removeAll { it.url in res.usedUrls }
                 }
             } catch (e: Exception) {
                 job.failed = true
                 job.finished = true
                 job.status = if (job.cancelled) "Cancelled" else "Failed: " + (e.message ?: e.javaClass.simpleName)
+                mediaHandler.post {
+                    DownloadNotifications.finishStream(context, tag, name, if (job.cancelled) 0 else R.string.download_notification_failed)
+                }
             }
         }
     }
@@ -429,11 +450,19 @@ class BrowserState(private val context: Context) {
             m.referer?.let { req.addRequestHeader("Referer", it) }
             val fileName = app.mannybrowser.media.MediaSniffer.friendlyName(m.name, currentTab?.title)
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            Toast.makeText(context, "Downloading " + fileName, Toast.LENGTH_SHORT).show()
+            req.setTitle(fileName)
+            enqueueDownload(req, fileName)
         } catch (_: Exception) {
             Toast.makeText(context, "Download could not be started", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun enqueueDownload(request: DownloadManager.Request, name: String) {
+        withDownloadNotifications {
+            try { DownloadNotifications.startDirect(context, request, name) }
+            catch (_: Exception) {
+                Toast.makeText(context, R.string.download_notification_failed, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -788,7 +817,12 @@ class BrowserState(private val context: Context) {
         var lastTouch = 0L
         var pageStartedAt = 0L
         var dialogCount = 0
-        wv.setOnTouchListener { _, _ -> lastTouch = System.currentTimeMillis(); false }
+        wv.setOnTouchListener { _, event ->
+            // WebView can request a popup synchronously during touch delivery; count the press,
+            // not incidental move/scroll events, and still require WebView's user-gesture signal.
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) lastTouch = System.currentTimeMillis()
+            false
+        }
         // Long-press on a link offers "Open in new tab"; everything else passes through.
         wv.setOnLongClickListener { _ ->
             val hit = wv.hitTestResult
@@ -812,20 +846,18 @@ class BrowserState(private val context: Context) {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 // Runs on a WebView IO thread: never touch view.url here, use the cached page URL.
                 val pageUrl = if (request.isForMainFrame) request.url.toString() else pageUrlCache
-                val expected = tab.expectedDomain
                 if (tab.heldPopup && request.isForMainFrame) {
                     val u = request.url.toString()
                     val sch = request.url.scheme?.lowercase() ?: ""
                     if (sch == "http" || sch == "https") {
-                        val isAd = adBlocker.shouldBlockNavigation(u) ||
-                            app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host) ||
-                            app.mannybrowser.adblock.PopupPolicy.isClickTrackerUrl(u)
+                        if (tab.heldUrl != null) return EMPTY_RESPONSE
+                        val isAd = isAdPopup(tab.openerPage, u, request.url.host)
                         if (isAd) {
                             mediaHandler.post { closePopupTab(tab) }
                         } else {
                             tab.heldUrl = u
                             val h = request.url.host ?: u
-                            val from = AdBlocker.hostOf(tabs.firstOrNull { it.id == tab.openerTabId }?.url) ?: ""
+                            val from = AdBlocker.hostOf(tab.openerPage).orEmpty()
                             mediaHandler.post {
                                 if (pendingPopup == null) pendingPopup = PendingPopup(tab.id, u, h, from) else closeTabById(tab.id)
                             }
@@ -838,10 +870,8 @@ class BrowserState(private val context: Context) {
                     (request.url.scheme == "http" || request.url.scheme == "https")
                 ) {
                     val u = request.url.toString()
-                    tab.sameTabSteal = false
-                    val isAd = adBlocker.shouldBlockNavigation(u) ||
-                        app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host) ||
-                        app.mannybrowser.adblock.PopupPolicy.isClickTrackerUrl(u)
+                    val expected = tab.tappedPopupLink
+                    val isAd = isAdPopup(tab.openerPage, u, request.url.host)
                     if (isAd) {
                         mediaHandler.post { closePopupTab(tab) }
                     } else {
@@ -851,21 +881,22 @@ class BrowserState(private val context: Context) {
                                 val opener = tabs.firstOrNull { it.id == tab.openerTabId }
                                 val idx = tabs.indexOfFirst { it.id == tab.id }
                                 if (idx >= 0) closeTab(idx)
-                                opener?.webView?.loadUrl(u)
+                                if (opener != null && NavigationGuard.sameLink(expected, u)) loadChosenUrl(opener, u)
+                                else onPopupBlocked()
                             }
                         }
                     }
                     return EMPTY_RESPONSE
                 }
-                if (expected != null && request.isForMainFrame &&
-                    (request.url.scheme == "http" || request.url.scheme == "https")
+                // Android does not call shouldOverrideUrlLoading for a POST. Stop cross-site POSTs
+                // here rather than sending form data to a page-initiated destination no tap approved.
+                val source = tab.approvedPage ?: pageUrlCache
+                if (popupBlockEnabled && request.isForMainFrame && request.method.equals("POST", true) &&
+                    !NavigationGuard.sameSite(source, request.url.toString())
                 ) {
-                    tab.expectedDomain = null
-                    if (app.mannybrowser.adblock.PopupPolicy.landsOffTappedLink(expected, request.url.host)) {
-                        val u = request.url.toString()
-                        probeDownloadShell(tab, u) { closePopupTab(tab) }
-                        return EMPTY_RESPONSE
-                    }
+                    mediaHandler.post { if (currentTab?.id == tab.id) onPopupBlocked() }
+                    return WebResourceResponse("text/html", "UTF-8", 204, "No Content", emptyMap(),
+                        java.io.ByteArrayInputStream(byteArrayOf()))
                 }
                 if (request.isForMainFrame && adBlockEnabled && !isBlockerPaused(pageUrlCache) &&
                     (app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host) ||
@@ -888,7 +919,8 @@ class BrowserState(private val context: Context) {
                 if (adBlockEnabled && !isBlockerPaused(pageUrl) &&
                     adBlocker.shouldBlock(
                         pageUrl, request.url.toString(),
-                        AdBlocker.guessTypes(request.url.toString(), request.requestHeaders?.get("Accept"), request.isForMainFrame),
+                        AdBlocker.guessTypes(request.url.toString(), request.requestHeaders?.get("Accept"), request.isForMainFrame,
+                            request.requestHeaders?.entries?.firstOrNull { it.key.equals("Sec-Fetch-Dest", true) }?.value),
                     )
                 ) {
                     blockedInSession = adBlocker.blockedCount
@@ -904,56 +936,49 @@ class BrowserState(private val context: Context) {
                 return super.shouldInterceptRequest(view, request)
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!popupBlockEnabled || isBlockerPaused(pageUrlCache)) return false
-                if (!request.isForMainFrame) return false
+                if (!popupBlockEnabled || !request.isForMainFrame) return false
+                // Shell requests must go to shouldInterceptRequest, which can identify a download
+                // or confirm the exact tapped link. It never silently displays any other page.
+                if (tab.heldPopup || tab.sameTabSteal) {
+                    return request.url.scheme != "http" && request.url.scheme != "https" && request.url.toString() != "about:blank"
+                }
                 val target = request.url.toString()
-                val scheme = request.url.scheme?.lowercase() ?: ""
-                if (tab.allowOnceUrl != null && tab.allowOnceUrl == target) { tab.allowOnceUrl = null; return false }
-                val touchedRecently = System.currentTimeMillis() - lastTouch < 1500
-                // App-launch schemes (intent://, market://, custom) fired without a tap are ad redirects.
-                if (scheme != "http" && scheme != "https" && scheme != "about" && scheme != "data" &&
-                    scheme != "blob" && scheme != "file" && scheme != "javascript" && !request.hasGesture() && !touchedRecently
-                ) {
-                    onPopupBlocked()
-                    return true
-                }
-                if (scheme == "http" || scheme == "https") {
-                    // Click-under / ad-host landing pages.
-                    if (adBlockEnabled && (adBlocker.shouldBlockNavigation(target) ||
-                            app.mannybrowser.adblock.PopupPolicy.isRedirectHost(request.url.host))) {
-                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else onPopupBlocked()
-                        return true
+                val from = tab.approvedPage ?: pageUrlCache
+                val hit = view.hitTestResult
+                val clickedLink = if (currentTab?.id == tab.id && (hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                        hit?.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) hit?.extra else null
+                val directLink = !request.isRedirect && request.hasGesture() &&
+                    NavigationGuard.sameLink(clickedLink, target)
+                val isAd = adBlockEnabled && !isBlockerPaused(from) &&
+                    (PopupPolicy.isRedirectHost(request.url.host) ||
+                        (!directLink && !NavigationGuard.sameSite(from, target) && PopupPolicy.isClickTrackerUrl(target)) ||
+                        adBlocker.shouldBlock(from, target, AdBlocker.TYPE_DOCUMENT))
+                return when (NavigationGuard.decide(from, target, request.hasGesture(), request.isRedirect, clickedLink, isAd)) {
+                    NavigationGuard.Decision.ALLOW -> {
+                        if (target != "about:blank") tab.approvedPage = target
+                        false
                     }
-                    val from = pageUrlCache
-                    // Click hijack: a tap drove this, but the tap was not on a link pointing at the
-                    // target (fake play buttons, transparent overlays, then location.href). Server 302
-                    // hops are excluded on purpose: they carry OAuth and search-result redirects.
-                    if (from != null && !request.isRedirect && (request.hasGesture() || touchedRecently) &&
-                        AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "") &&
-                        !app.mannybrowser.adblock.PopupPolicy.tapMatchesTarget(view.hitTestResult?.extra, target)
-                    ) {
-                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else {
-                            // Hold it and let the user decide (Allow once / Keep blocked).
-                            val h = AdBlocker.hostOf(target) ?: target
-                            mediaHandler.post { pendingRedirect = PendingRedirect(tab.id, target, h) }
-                        }
-                        return true
+                    NavigationGuard.Decision.BLOCK -> {
+                        if (isAd) blockedInSession = adBlocker.blockedCount
+                        if (tab.isPopup) mediaHandler.post { closePopupTab(tab) }
+                        true
                     }
-                    // Script-driven cross-site jump with no tap anywhere near it: auto-redirect ad.
-                    if (from != null && (tab.isPopup || !request.isRedirect) && !request.hasGesture() && !touchedRecently &&
-                        AdBlocker.isThirdParty(AdBlocker.hostOf(from), AdBlocker.hostOf(target) ?: "")
-                    ) {
-                        if (tab.isPopup) { mediaHandler.post { closePopupTab(tab) } } else {
-                            // Not a known ad host: hold it and let the user decide (Allow once / Keep blocked).
-                            val h = AdBlocker.hostOf(target) ?: target
-                            mediaHandler.post { pendingRedirect = PendingRedirect(tab.id, target, h) }
+                    NavigationGuard.Decision.HOLD -> {
+                        if (tab.isPopup) mediaHandler.post { closePopupTab(tab) }
+                        else if (currentTab?.id == tab.id && !tab.redirectOffered && pendingRedirect == null) {
+                            tab.redirectOffered = true
+                            pendingRedirect = PendingRedirect(tab.id, target, request.url.host ?: target)
                         }
-                        return true
+                        true
                     }
                 }
-                return false
             }
             override fun onPageStarted(view: WebView, startedUrl: String?, favicon: Bitmap?) {
+                // A fresh in-site document can present one redirect question, not a loop.
+                if (startedUrl != null && startedUrl != pageUrlCache && startedUrl != "about:blank") {
+                    if (pendingRedirect?.tabId == tab.id) pendingRedirect = null
+                    tab.redirectOffered = false
+                }
                 pageStartedAt = System.currentTimeMillis()
                 tab.loadingSince = pageStartedAt
                 dialogCount = 0
@@ -973,8 +998,9 @@ class BrowserState(private val context: Context) {
             }
             override fun doUpdateVisitedHistory(view: WebView, visitedUrl: String?, isReload: Boolean) {
                 visitedUrl ?: return
+                if (visitedUrl == "about:blank" || tab.heldPopup || tab.sameTabSteal) return
                 pageUrlCache = visitedUrl
-                if (visitedUrl == "about:blank") return
+                tab.approvedPage = visitedUrl
                 tab.url = visitedUrl
                 tab.updatedAt = System.currentTimeMillis()
                 view.title?.let { if (it.isNotBlank()) tab.title = it }
@@ -1017,12 +1043,17 @@ class BrowserState(private val context: Context) {
                 // probes the REAL window.open URL first - the tapped href can be a dummy).
                 // A tapped script window (button, overlay) asks first; the rest is suppressed.
                 var askUser = false
-                if (popupBlockEnabled && !isBlockerPaused(view.url)) {
+                val usePopupGuard = popupBlockEnabled
+                if (usePopupGuard && (!isUserGesture || currentTab?.id != tab.id || tab.isPopup)) {
+                    onPopupBlocked()
+                    return false
+                }
+                if (usePopupGuard) {
                     val hit = view.hitTestResult
-                    val onLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
-                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                    val onLink = hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                        hit?.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     val touchedRecently = System.currentTimeMillis() - lastTouch < 2000
-                    if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit.extra, view.url)) {
+                    if (!app.mannybrowser.adblock.PopupPolicy.allowNewWindow(isUserGesture, touchedRecently, onLink, hit?.extra, view.url)) {
                         if (isUserGesture && touchedRecently && currentTab?.id == tab.id && !tab.isPopup && mayAskPopup()) {
                             askUser = true
                         } else {
@@ -1034,11 +1065,12 @@ class BrowserState(private val context: Context) {
                 val child = newTab()
                 child.isPopup = true
                 child.openerTabId = tab.id
+                child.openerPage = view.url
                 if (askUser) {
                     child.heldPopup = true
-                } else if (popupBlockEnabled && !isBlockerPaused(view.url)) {
+                } else if (usePopupGuard) {
                     child.sameTabSteal = true
-                    child.expectedDomain = AdBlocker.registrableDomain(AdBlocker.hostOf(view.hitTestResult.extra))
+                    child.tappedPopupLink = view.hitTestResult?.extra
                 }
                 // Held shells are carriers, not tabs to look at: stay on the opener.
                 // Steal shells stay ATTACHED (active) until their first request is classified:
@@ -1184,7 +1216,8 @@ class BrowserState(private val context: Context) {
         if (index !in tabs.indices) return
         currentTabIndex = index
         val t = tabs[index]
-        t.pendingUrl?.let { t.webView.loadUrl(it); t.pendingUrl = null }
+        if (pendingRedirect?.tabId != t.id) pendingRedirect = null
+        t.pendingUrl?.let { loadChosenUrl(t, it); t.pendingUrl = null }
     }
 
     // --- Session persistence: tabs and manual groups survive process death and updates ---
@@ -1272,14 +1305,33 @@ class BrowserState(private val context: Context) {
         val target = toUrl(input)
         t.pendingUrl = null
         t.url = target
-        t.webView.loadUrl(target)
+        loadChosenUrl(t, target)
         persistSession()
+    }
+
+    private fun loadChosenUrl(tab: Tab, url: String) {
+        if (pendingRedirect?.tabId == tab.id) pendingRedirect = null
+        tab.redirectOffered = false
+        tab.approvedPage = url
+        tab.webView.loadUrl(url)
+    }
+
+    fun stepHistory(delta: Int) {
+        val tab = currentTab ?: return
+        val list = tab.webView.copyBackForwardList()
+        val target = list.getItemAtIndex(list.currentIndex + delta)?.url ?: return
+        pendingRedirect = null
+        tab.redirectOffered = false
+        tab.approvedPage = target
+        tab.webView.goBackOrForward(delta)
     }
 
     fun goHome() {
         val t = currentTab ?: return
         t.preview = null
         t.webView.stopLoading()
+        t.approvedPage = null
+        pendingRedirect = null
         t.url = null
         t.title = ""
         t.pendingUrl = null
