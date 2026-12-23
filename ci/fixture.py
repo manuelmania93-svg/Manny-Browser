@@ -1,5 +1,5 @@
-from http.server import BaseHTTPRequestHandler, HTTPServer
-import struct, zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import struct, zlib, time
 def _png(w, h):
     raw = b''.join(b'\x00' + b'\x30\x60\xc0' * w for _ in range(h))
     def chunk(t, d):
@@ -19,6 +19,58 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type','application/octet-stream')
             self.send_header('Content-Disposition','attachment; filename=manny-test.txt')
+        elif self.path == '/jump-landing':
+            payload=b'<h1>Cross-site landing fixture</h1>'
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/cross-site-302':
+            payload=b''
+            self.send_response(302)
+            self.send_header('Location','http://127.0.0.1:8765/jump-landing')
+        elif self.path == '/same-site-302':
+            payload=b''
+            self.send_response(302)
+            self.send_header('Location','/second')
+        elif self.path == '/no-bump':
+            payload=b'''<!doctype html><meta name="viewport" content="width=device-width">
+            <h1>Stay on this fixture</h1><p><a href="/cross-site-302">Follow redirects</a></p>
+            <p><a href="http://127.0.0.1:8765/jump-landing">Actual other-site link</a></p>
+            <p><a href="/same-site-302">Local redirect link</a></p>
+            <p><button onclick="setTimeout(function(){location.href='http://127.0.0.1:8765/jump-landing'},100)">Play without a link</button></p>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/popup-ad-test':
+            payload=b'''<!doctype html><meta name="viewport" content="width=device-width">
+            <h1>Popup-only filter fixture</h1><p><button onclick="window.open('/popup-ad-target')">Open filtered popup</button></p>
+            <p><a href="/popup-ad-target">Visit the page directly</a></p>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/popup-ad-target':
+            payload=b'<h1>Normal page fixture</h1>'
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/notifications':
+            payload=b'''<!doctype html><meta name="viewport" content="width=device-width"><h1>Manny notification fixture</h1>
+            <p><a href="/notification.txt">Get notification test file</a></p>
+            <p><a href="/notification.m3u8">Get notification test stream</a></p>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path == '/notification.txt':
+            payload=b'Manny Browser notification test file\n' * 256
+            self.send_response(200)
+            self.send_header('Content-Type','application/octet-stream')
+            self.send_header('Content-Disposition','attachment; filename=manny-notification.txt')
+        elif self.path == '/notification.m3u8':
+            payload=b'#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\n/notification.ts\n#EXT-X-ENDLIST\n'
+            self.send_response(200)
+            self.send_header('Content-Type','application/vnd.apple.mpegurl')
+            self.send_header('Content-Disposition','attachment; filename=manny-notification.m3u8')
+        elif self.path == '/notification.ts':
+            # The stream path preserves raw TS when its neutral fixture cannot be muxed.
+            # Test the notification and successful save, not the media decoder.
+            payload=b'Manny notification neutral stream bytes\n' * 32
+            self.send_response(200)
+            self.send_header('Content-Type','video/mp2t')
         elif self.path == '/media-test':
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny media fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Media fixture</h1><video src="/clip.mp4" width="300" height="160" controls preload="auto"></video><br><img src="/big.png" width="300" height="300"><img src="/tiny.png" width="20" height="20"></body></html>'''
             self.send_response(200)
@@ -109,7 +161,14 @@ class Handler(BaseHTTPRequestHandler):
             payload=('''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>%s</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>%s</h1><p>Neutral browser fixture for navigation and find.</p><a href="/second">Second page</a><br><br><a href="/download">Download fixture</a></body></html>''' % ('Second fixture' if second else 'Manny fixture','Second fixture' if second else 'Manny fixture')).encode()
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
-        self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+        self.send_header('Content-Length',str(len(payload)))
+        self.end_headers()
+        if self.path in ('/notification.txt','/notification.ts'):
+            time.sleep(4)  # Keep the start notification active long enough to assert it.
+        try:
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # WebView stops reading attachments when handing them to DownloadManager.
     def do_HEAD(self):
         if self.path == '/dl/fake.apk' or self.path == '/dl/fake2.apk':
             name='manny-popup-dl.apk' if self.path.endswith('fake.apk') else 'manny-offsite-dl.apk'
@@ -121,4 +180,4 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(405)
         self.end_headers()
 
-HTTPServer(('0.0.0.0',8765),Handler).serve_forever()
+ThreadingHTTPServer(('0.0.0.0',8765),Handler).serve_forever()
