@@ -87,9 +87,19 @@ elif [[ "$DIAG_SUITE" == adblock ]]; then
     filter=app.mannybrowser.AdBlockSmokeTest
     expected=15
     launcher=false
+elif [[ "$DIAG_SUITE" == address || "$DIAG_SUITE" == browser-core || "$DIAG_SUITE" == browser-ui ]]; then
+    case "$DIAG_SUITE" in
+        address) methods=(addressViewDoubleTapStarAndBack addressActionsSelectCopyOpenAndSearchInNewTab) ;;
+        browser-core) methods=(navigationAndDownload fullscreenBackStandalone mediaDownloaderListsAndDownloads pageBookmarksHistoryFindThemeFullscreenAndTabs) ;;
+        browser-ui) methods=(shortcutsFormsAndPersistence siteInfoAndSettingsStandalone shareAndTabPreviewStandalone favoriteTileAppearsOnStartPageWithIcon) ;;
+    esac
+    expected=${#methods[@]}
+    printf -v filter 'app.mannybrowser.BrowserSmokeTest#%s,' "${methods[@]}"
+    filter=${filter%,}
+    launcher=false
 elif [[ "$DIAG_SUITE" == browser ]]; then
     filter=app.mannybrowser.BrowserSmokeTest
-    expected=9
+    expected=10
     launcher=false
 else
     exit 2

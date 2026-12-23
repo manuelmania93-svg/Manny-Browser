@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mannybrowser.BrowserState
@@ -62,12 +63,12 @@ fun StartPage(state: BrowserState) {
     val tick = state.faviconTick
 
     Column(Modifier.fillMaxSize()) {
-        var homeSearch by remember { mutableStateOf("") }
+        var homeSearch by remember { mutableStateOf(TextFieldValue()) }
         AddressPill(
             value = homeSearch,
             onValueChange = { homeSearch = it },
             imeAction = ImeAction.Search,
-            onSubmit = { if (homeSearch.isNotBlank()) state.navigate(homeSearch) },
+            onSubmit = { if (homeSearch.text.isNotBlank()) state.navigate(homeSearch.text) },
             showSearchIcon = true,
             hintRes = R.string.search_hint,
             modifier = Modifier

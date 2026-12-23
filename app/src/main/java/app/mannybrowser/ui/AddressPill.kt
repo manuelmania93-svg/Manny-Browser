@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,15 +38,16 @@ import app.mannybrowser.R
  */
 @Composable
 fun AddressPill(
-    value: String,
-    onValueChange: (String) -> Unit,
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
     imeAction: ImeAction,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     showSearchIcon: Boolean = false,
     hintRes: Int = R.string.address_hint,
     secure: Boolean? = null,
-    onSecureClick: () -> Unit = {}
+    onSecureClick: () -> Unit = {},
+    visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 16.sp,
@@ -55,6 +58,7 @@ fun AddressPill(
         onValueChange = onValueChange,
         modifier = modifier.height(44.dp),
         singleLine = true,
+        visualTransformation = visualTransformation,
         textStyle = textStyle,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = imeAction),
@@ -86,7 +90,7 @@ fun AddressPill(
                     Box(Modifier.size(10.dp))
                 }
                 androidx.compose.foundation.layout.Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) {
+                    if (value.text.isEmpty()) {
                         Text(
                             stringResource(hintRes),
                             style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
