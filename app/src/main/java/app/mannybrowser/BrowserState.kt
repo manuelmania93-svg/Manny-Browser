@@ -1415,13 +1415,17 @@ class BrowserState(
             java.io.ByteArrayInputStream(ByteArray(0))
         )
 
-        fun toUrl(input: String): String {
+        fun toUrl(input: String): String = webAddressOrNull(input) ?: googleSearchUrl(input.trim())
+
+        fun webAddressOrNull(input: String): String? {
             val s = input.trim()
             return when {
                 s.startsWith("http://") || s.startsWith("https://") -> s
                 Regex("^[\\w.-]+\\.[a-zA-Z]{2,}(/.*)?$").matches(s) && !s.contains(" ") -> "https://$s"
-                else -> "https://www.google.com/search?q=" + Uri.encode(s)
+                else -> null
             }
         }
+
+        fun googleSearchUrl(query: String): String = "https://www.google.com/search?q=" + Uri.encode(query)
     }
 }

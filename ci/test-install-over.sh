@@ -4,8 +4,8 @@ exec > >(tee /tmp/manny-test-install-over.log) 2>&1
 pkg=app.mannybrowser
 adb root
 adb wait-for-device
-adb install --no-streaming /tmp/prior/Manny-0.4.37-test.apk
-adb shell dumpsys package "$pkg" | grep 'versionCode=231 '
+adb install --no-streaming /tmp/prior/Manny-0.4.38-test.apk
+adb shell dumpsys package "$pkg" | grep 'versionCode=234 '
 base=/data/user/0/$pkg
 uid=$(adb shell stat -c %u "$base" | tr -d '\r')
 marker=$base/files/manny-upgrade-proof
@@ -23,7 +23,7 @@ adb shell "mkdir -p $base/shared_prefs && cp /data/local/tmp/manny-neutral-sessi
 adb exec-out cat "$settings" | cmp /tmp/manny-neutral-session.xml -
 adb install --no-streaming -r /tmp/manny-new.apk
 new_code=$(adb shell dumpsys package "$pkg" | sed -n 's/^[[:space:]]*versionCode=\([0-9]*\) .*/\1/p' | tr -d '\r')
-test "$new_code" -gt 231
+test "$new_code" -gt 234
 test "$(adb shell cat "$marker" | tr -d '\r')" = persisted
 test "$(adb shell stat -c %u "$base" | tr -d '\r')" = "$uid"
 adb exec-out cat "$settings" | cmp /tmp/manny-neutral-session.xml -

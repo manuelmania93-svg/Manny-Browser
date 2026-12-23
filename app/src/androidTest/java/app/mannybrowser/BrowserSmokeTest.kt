@@ -1,6 +1,10 @@
 package app.mannybrowser
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -296,12 +300,8 @@ class BrowserSmokeTest {
             device.pressBack()
             if (!visible("Media fixture")) device.pressBack()
             assertTrue("Back did not return to the page", visible("Media fixture"))
-            // Double tap opens the URL menu (Copy URL / Delete / Search in Google); the old
-            // full-screen address view is gone with the widened bar.
-            val field = device.findObject(By.clazz("android.widget.EditText"))
-            val c = field.visibleCenter; device.click(c.x, c.y); device.click(c.x, c.y)
-            assertTrue("double-tap menu did not open", visible(str(R.string.copy_url)))
-            assertTrue("search entry missing", visible(str(R.string.search_in_google)))
+            openAddressActions()
+            assertAddressActions()
             shot("70-address-double-tap-menu")
             click(str(R.string.delete))
             assertTrue("Delete must clear the field", device.wait(Until.hasObject(By.clazz("android.widget.EditText").text("")), 5000))
@@ -310,6 +310,85 @@ class BrowserSmokeTest {
             assertTrue("Back did not return to the page", visible("Media fixture"))
         } finally { shot("71-address-final") }
     }
+    private val editText = By.clazz("android.widget.EditText")
+
+    private fun addressField() = checkNotNull(device.wait(Until.findObject(editText), 5000))
+
+    private fun openAddressActions() {
+        val c = addressField().visibleCenter
+        device.click(c.x, c.y)
+        SystemClock.sleep(80)
+        device.click(c.x, c.y)
+        assertTrue("Double-tap actions did not open", visible(str(R.string.copy_url)))
+    }
+
+    private fun assertAddressActions() {
+        for (id in listOf(R.string.delete, R.string.copy_url, R.string.open_in_new_tab, R.string.search_in_google_new_tab)) {
+            assertTrue("Missing action ${str(id)}", device.hasObject(By.text(str(id))))
+        }
+    }
+
+    private fun assertFullAddressSelection(expected: String) {
+        fun isSelected(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.isEditable && node.text?.toString() == expected &&
+                node.textSelectionStart == 0 && node.textSelectionEnd == expected.length) return true
+            return (0 until node.childCount).any { isSelected(node.getChild(it)) }
+        }
+        val deadline = SystemClock.uptimeMillis() + 5000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (isSelected(instrumentation.uiAutomation.rootInActiveWindow)) return
+            SystemClock.sleep(100)
+        }
+        fail("Full address, including scheme, is not selected")
+    }
+
+    private fun tabCount(): Int {
+        val button = checkNotNull(device.wait(Until.findObject(By.desc("Tabs")), 5000))
+        button.text?.toIntOrNull()?.let { return it }
+        val bounds = button.visibleBounds
+        return device.findObjects(By.text(java.util.regex.Pattern.compile("[0-9]+")))
+            .firstOrNull { bounds.contains(it.visibleCenter.x, it.visibleCenter.y) }?.text?.toIntOrNull()
+            ?: error("Tab count missing")
+    }
+
+    @Test fun addressActionsSelectCopyOpenAndSearchInNewTab() {
+        launch()
+        val url = "http://localhost:8765/"
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertTrue("Fixture not loaded", visible("Manny fixture"))
+        val startingCount = tabCount()
+
+        addressField().click()
+        assertFalse("A single tap must only edit", device.hasObject(By.text(str(R.string.copy_url))))
+        openAddressActions()
+        assertAddressActions()
+        assertFullAddressSelection(url)
+        shot("72-full-url-and-four-actions")
+        click(str(R.string.copy_url))
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(url, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals(startingCount, tabCount())
+
+        openAddressActions()
+        click(str(R.string.open_in_new_tab))
+        assertTrue("Original URL did not load in its new tab", visible("Manny fixture"))
+        assertEquals(startingCount + 1, tabCount())
+
+        addressField().click()
+        val keywords = "manny & browser"
+        addressField().text = keywords
+        openAddressActions()
+        assertAddressActions()
+        assertFullAddressSelection(keywords)
+        assertFalse("Keywords cannot be opened as a URL", device.findObject(By.text(str(R.string.open_in_new_tab))).isEnabled)
+        click(str(R.string.search_in_google_new_tab))
+        assertEquals(startingCount + 2, tabCount())
+        assertTrue("Expected the selected keywords in the new Google tab URL",
+            device.wait(Until.hasObject(By.textContains("google.com/search?q=manny%20%26%20browser")), 5000))
+        shot("73-keywords-new-tab")
+    }
+
     @Test fun siteInfoAndSettingsStandalone() {
         launch()
         try {

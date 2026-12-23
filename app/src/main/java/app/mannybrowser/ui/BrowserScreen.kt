@@ -56,17 +56,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.mannybrowser.BrowserState
@@ -75,14 +85,16 @@ import app.mannybrowser.R
 
 @Composable
 fun BrowserScreen(state: BrowserState) {
-    var urlText by remember(state.currentTab?.id, state.currentTab?.url) { mutableStateOf(state.currentTab?.url.orEmpty()) }
+    val tab = state.currentTab
+    val currentAddress = tab?.url.orEmpty()
+    var address by remember(tab?.id, currentAddress) { mutableStateOf(TextFieldValue(currentAddress)) }
     var addressFocused by remember { mutableStateOf(false) }
-    var urlMenuOpen by remember { mutableStateOf(false) }
+    var urlMenuOpen by remember(tab?.id, currentAddress) { mutableStateOf(false) }
     val addressFocusRequester = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var findText by remember { mutableStateOf("") }
-    val tab = state.currentTab
 
     BackHandler {
         when {
@@ -93,8 +105,8 @@ fun BrowserScreen(state: BrowserState) {
             state.findBarOpen -> state.findBarOpen = false
             state.overlay == Overlay.TAB_HISTORY -> state.overlay = Overlay.TABS
             state.overlay != Overlay.NONE -> state.overlay = Overlay.NONE
-            // Back while editing the URL cancels the edit (Chrome-style) instead of
-            // navigating the page away - Delete in the double-tap menu focuses the field.
+            urlMenuOpen -> urlMenuOpen = false
+            // Back while editing the URL cancels the edit without navigating away.
             addressFocused -> focusManager.clearFocus()
             tab?.webView?.canGoBack() == true && tab.url != null -> state.stepHistory(-1)
             tab?.url != null -> state.goHome()
@@ -122,43 +134,77 @@ fun BrowserScreen(state: BrowserState) {
                     IconButton(onClick = { state.goHome() }) {
                         Icon(Icons.Filled.Home, contentDescription = "Home")
                     }
-                    // Unfocused the pill shows the address without the scheme, so it always leads
-                    // with the domain (a squeezed full URL used to render as just "ht"). On focus
-                    // the field swaps to the full URL for editing, Chrome-style. Double-tap opens
-                    // a small menu: Copy URL / Delete (clears the field) / Search in Google.
+                    // The collapsed pill starts at the domain; editing and actions use the full text.
                     Box(Modifier.weight(1f)) {
                         AddressPill(
-                            value = if (addressFocused) urlText else tab?.url?.let { shortUrl(it) } ?: urlText,
-                            onValueChange = { urlText = it },
+                            value = address,
+                            visualTransformation = if (addressFocused) VisualTransformation.None else DomainFirstAddress,
+                            onValueChange = { next ->
+                                if (addressFocused && (!urlMenuOpen || next.text != address.text)) {
+                                    urlMenuOpen = false
+                                    address = next
+                                }
+                            },
                             imeAction = ImeAction.Go,
-                            onSubmit = { if (urlText.isNotBlank()) state.navigate(urlText) },
+                            onSubmit = {
+                                val input = address.text
+                                if (input.isNotBlank()) {
+                                    urlMenuOpen = false
+                                    focusManager.clearFocus()
+                                    state.navigate(input)
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth()
                                 .focusRequester(addressFocusRequester)
-                                .onFocusChanged { f ->
-                                    if (f.isFocused && !addressFocused && urlText.isNotBlank()) urlText = state.currentTab?.url.orEmpty()
-                                    addressFocused = f.isFocused
+                                .onFocusChanged { focus ->
+                                    if (addressFocused && !focus.isFocused) {
+                                        address = TextFieldValue(currentAddress)
+                                        urlMenuOpen = false
+                                    }
+                                    addressFocused = focus.isFocused
                                 }
-                                .doubleTapOpens { urlMenuOpen = true },
+                                .addressDoubleTap {
+                                    if (address.text.isNotBlank()) {
+                                        addressFocusRequester.requestFocus()
+                                        keyboard?.hide()
+                                        address = address.copy(selection = TextRange(0, address.text.length), composition = null)
+                                        urlMenuOpen = true
+                                    }
+                                },
                             secure = tab?.url?.startsWith("https://"),
                             onSecureClick = { state.siteInfoOpen = true }
                         )
-                        DropdownMenu(expanded = urlMenuOpen, onDismissRequest = { urlMenuOpen = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.copy_url)) },
-                                onClick = {
-                                    urlMenuOpen = false
-                                    state.currentTab?.url?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) }
-                                })
+                        // Keep focus in the editor so it can paint the full-address highlight.
+                        DropdownMenu(
+                            expanded = urlMenuOpen,
+                            onDismissRequest = { urlMenuOpen = false },
+                            properties = PopupProperties(focusable = false)
+                        ) {
+                            val selectedText = address.text
+                            val url = BrowserState.webAddressOrNull(selectedText)
                             DropdownMenuItem(text = { Text(stringResource(R.string.delete)) },
                                 onClick = {
                                     urlMenuOpen = false
-                                    urlText = ""
-                                    addressFocusRequester.requestFocus()
+                                    address = TextFieldValue()
+                                    keyboard?.show()
                                 })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.search_in_google)) },
+                            DropdownMenuItem(text = { Text(stringResource(R.string.copy_url)) },
                                 onClick = {
                                     urlMenuOpen = false
-                                    val q = urlText.ifBlank { state.currentTab?.url.orEmpty() }
-                                    if (q.isNotBlank()) state.navigate("https://www.google.com/search?q=" + android.net.Uri.encode(q))
+                                    clipboard.setText(AnnotatedString(selectedText))
+                                })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.open_in_new_tab)) },
+                                enabled = url != null,
+                                onClick = {
+                                    urlMenuOpen = false
+                                    focusManager.clearFocus()
+                                    url?.let(state::openInNewTab)
+                                })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.search_in_google_new_tab)) },
+                                onClick = {
+                                    urlMenuOpen = false
+                                    focusManager.clearFocus()
+                                    state.openInNewTab(BrowserState.googleSearchUrl(selectedText))
                                 })
                         }
                     }
@@ -311,18 +357,50 @@ fun BrowserScreen(state: BrowserState) {
 }
 }
 
-/** Opens [onDouble] on two quick taps without consuming the events, so the text field still works. */
-/** Display form of a URL in the collapsed bar: scheme stripped so the domain leads. */
-private fun shortUrl(url: String): String =
-    url.removePrefix("https://").removePrefix("http://").ifBlank { url }
+/** Lead with the domain while unfocused without swapping out the editor's actual text. */
+private val DomainFirstAddress = VisualTransformation { address ->
+    val prefix = when {
+        address.text.startsWith("https://") -> 8
+        address.text.startsWith("http://") -> 7
+        else -> 0
+    }
+    if (prefix == 0 || prefix == address.length) TransformedText(address, OffsetMapping.Identity)
+    else TransformedText(address.subSequence(prefix, address.length), object : OffsetMapping {
+        override fun originalToTransformed(offset: Int): Int = (offset - prefix).coerceAtLeast(0)
+        override fun transformedToOriginal(offset: Int): Int = offset + prefix
+    })
+}
 
-private fun Modifier.doubleTapOpens(onDouble: () -> Unit): Modifier = this.pointerInput(Unit) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val up1 = withTimeoutOrNull(250) { waitForUpOrCancellation(PointerEventPass.Initial) }
-        if (up1 != null) {
-            val down2 = withTimeoutOrNull(350) { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial) }
-            if (down2 != null) onDouble()
+/** Leave a single touch to the text field. Take the second tap before word selection can. */
+@Composable
+private fun Modifier.addressDoubleTap(onDouble: () -> Unit): Modifier {
+    val currentAction by rememberUpdatedState(onDouble)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                waitForUpOrCancellation(PointerEventPass.Initial)
+            } ?: return@awaitEachGesture
+            val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            } ?: return@awaitEachGesture
+            if (second.uptimeMillis - up.uptimeMillis < viewConfiguration.doubleTapMinTimeMillis ||
+                (second.position - first.position).getDistance() > viewConfiguration.touchSlop * 2) {
+                return@awaitEachGesture
+            }
+            second.consume()
+            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == second.id } ?: break
+                    if ((change.position - second.position).getDistance() > viewConfiguration.touchSlop) break
+                    change.consume()
+                    if (change.changedToUpIgnoreConsumed()) {
+                        currentAction()
+                        break
+                    }
+                }
+            }
         }
     }
 }
