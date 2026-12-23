@@ -381,12 +381,18 @@ class BrowserSmokeTest {
         openAddressActions()
         assertAddressActions()
         assertFullAddressSelection(keywords)
-        assertFalse("Keywords cannot be opened as a URL", device.findObject(By.text(str(R.string.open_in_new_tab))).isEnabled)
+        shot("73-keywords-and-actions")
+        // Compose reports the child label as enabled even when its menu row is disabled.
+        // Check the actual touch behavior: the row must do nothing for keyword text.
+        val openLabel = device.findObject(By.text(str(R.string.open_in_new_tab))).visibleCenter
+        device.click(openLabel.x, openLabel.y)
+        assertTrue("Open in new tab should do nothing for keywords", device.hasObject(By.text(str(R.string.copy_url))))
+        assertEquals(startingCount + 1, tabCount())
         click(str(R.string.search_in_google_new_tab))
         assertEquals(startingCount + 2, tabCount())
         assertTrue("Expected the selected keywords in the new Google tab URL",
             device.wait(Until.hasObject(By.textContains("google.com/search?q=manny%20%26%20browser")), 5000))
-        shot("73-keywords-new-tab")
+        shot("74-keywords-new-tab")
     }
 
     @Test fun siteInfoAndSettingsStandalone() {
