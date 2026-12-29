@@ -41,6 +41,33 @@ class MediaSnifferTest {
         assertEquals("https://a.com/", v.referer)
     }
 
+    @Test fun classifiesExtensionlessTokenUrlsByElementType() {
+        // Doodstream-style stream URL: no extension at all, only the element says it is a video.
+        assertEquals(MediaKind.VIDEO,
+            MediaSniffer.classifyRequest("https://dood.wf/download/abc/xyz1234567?token=t&expiry=1", null, "video", null))
+        assertEquals(MediaKind.AUDIO,
+            MediaSniffer.classifyRequest("https://a.com/stream/abc", null, "audio", null))
+        assertEquals(MediaKind.VIDEO,
+            MediaSniffer.classifyRequest("https://a.com/play/abc", null, null, "video/mp4,*/*"))
+        // Ordinary page/XHR traffic stays out of the list.
+        assertNull(MediaSniffer.classifyRequest("https://a.com/api/data.json", null, "empty", "*/*"))
+        assertNull(MediaSniffer.classifyRequest("https://a.com/seg1.ts", null, "video", null))
+        assertNull(MediaSniffer.classifyRequest("https://a.com/pic.jpg", null, "image", null))
+    }
+
+    @Test fun frameReportKeepsTokenUrlsAndPlaylistRoute() {
+        val v = MediaSniffer.fromFrame("https://dood.wf/download/abc/xyz1234567?token=t", "video", "https://dood.wf/e/abc")!!
+        assertEquals(MediaKind.VIDEO, v.kind)
+        assertTrue(v.downloadable)
+        assertEquals("xyz1234567.mp4", v.name)
+        assertEquals("https://dood.wf/e/abc", v.referer)
+        val s = MediaSniffer.fromFrame("https://cdn.a.com/x/index.m3u8", "video", "https://a.com/")!!
+        assertEquals(MediaKind.STREAM, s.kind)
+        assertTrue(s.downloadable)
+        assertFalse(MediaSniffer.fromFrame("blob:https://a.com/uuid", "video", "https://a.com/")!!.downloadable)
+        assertNull(MediaSniffer.fromFrame("about:blank", "video", null))
+    }
+
     @Test fun parsesPageScan() {
         val json = "[{\"u\":\"https://a.com/v.mp4\",\"k\":\"video\"}," +
             "{\"u\":\"https://a.com/big.jpg\",\"k\":\"image\",\"w\":800,\"h\":600}," +

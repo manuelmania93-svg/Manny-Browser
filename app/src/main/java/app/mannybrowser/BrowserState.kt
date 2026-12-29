@@ -386,6 +386,10 @@ class BrowserState(
     // --- Media downloader (step 1: direct files, images; streams are only listed) ---
     private val mediaHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /** WebView hands header names in whatever case the request used, so match case-insensitively. */
+    private fun headerOf(headers: Map<String, String>?, name: String): String? =
+        headers?.entries?.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
     private fun addFound(tab: Tab, m: app.mannybrowser.media.FoundMedia) {
         if (tab.foundMedia.size >= app.mannybrowser.media.MediaSniffer.MAX_PER_TAB) return
         if (tab.foundMedia.any { it.url == m.url }) return
@@ -473,7 +477,7 @@ class BrowserState(
 
     private fun clearEarlyCache() { synchronized(earlyCssCache) { earlyCssCache.clear() } }
 
-    inner class EarlyBridge {
+    inner class EarlyBridge(private val tab: Tab) {
         @android.webkit.JavascriptInterface
         fun css(host: String?): String {
             if (host.isNullOrBlank() || !adBlockEnabled || !adBlocker.isReady()) return ""
@@ -492,6 +496,21 @@ class BrowserState(
         @android.webkit.JavascriptInterface
         fun blocked() { mediaHandler.post { onPopupBlocked() } }
 
+        /**
+         * Media reported by the document-start script of any frame (see EarlyScript).
+         * A player inside a cross-origin iframe never shows up in the top-document scan, and its
+         * stream URL often has no file extension, so this is the only place it can be found.
+         */
+        @android.webkit.JavascriptInterface
+        fun media(url: String?, kind: String?, frameUrl: String?) {
+            if (url.isNullOrBlank()) return
+            mediaHandler.post {
+                if (tabs.none { it.id == tab.id }) return@post
+                val found = app.mannybrowser.media.MediaSniffer.fromFrame(url, kind, frameUrl) ?: return@post
+                addFound(tab, found)
+            }
+        }
+
         @android.webkit.JavascriptInterface
         fun video(host: String?) {
             if (host == null) return
@@ -508,10 +527,10 @@ class BrowserState(
         }
     }
 
-    private fun setupEarlyBlocking(wv: WebView) {
+    private fun setupEarlyBlocking(wv: WebView, tab: Tab) {
         try {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-            wv.addJavascriptInterface(EarlyBridge(), app.mannybrowser.adblock.EarlyScript.BRIDGE)
+            wv.addJavascriptInterface(EarlyBridge(tab), app.mannybrowser.adblock.EarlyScript.BRIDGE)
             androidx.webkit.WebViewCompat.addDocumentStartJavaScript(wv, app.mannybrowser.adblock.EarlyScript.JS, setOf("*"))
         } catch (_: Throwable) {
             // Older WebView: the page-finished injection below still runs.
@@ -836,7 +855,7 @@ class BrowserState(
             } else false
         }
         wv.settings.javaScriptEnabled = true
-        setupEarlyBlocking(wv)
+        setupEarlyBlocking(wv, tab)
         wv.settings.domStorageEnabled = true
         wv.settings.allowFileAccess = false
         wv.settings.allowContentAccess = false
@@ -930,7 +949,9 @@ class BrowserState(
                     return EMPTY_RESPONSE
                 }
                 app.mannybrowser.media.MediaSniffer.fromRequest(request.url.toString(), null,
-                    request.requestHeaders?.get("Referer") ?: pageUrl)?.let { found ->
+                    headerOf(request.requestHeaders, "Referer") ?: pageUrl,
+                    headerOf(request.requestHeaders, "Sec-Fetch-Dest"),
+                    headerOf(request.requestHeaders, "Accept"))?.let { found ->
                     mediaHandler.post { addFound(tab, found) }
                 }
                 return super.shouldInterceptRequest(view, request)
