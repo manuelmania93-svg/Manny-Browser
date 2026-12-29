@@ -5,6 +5,9 @@ package app.mannybrowser.adblock
  * It talks to the MannyAB bridge (see BrowserState.EarlyBridge) to get the cosmetic selectors for the
  * frame's host and to learn whether popup blocking is on, so ads are hidden from the first paint
  * instead of after the page finished loading.
+ *
+ * It also reports the media each frame plays (MannyAB.media): a player inside a cross-origin iframe
+ * is invisible to the top document, so without this the downloader sees nothing on those pages.
  */
 object EarlyScript {
     const val BRIDGE = "MannyAB"
@@ -34,6 +37,26 @@ try{
  setTimeout(function(){try{vo.disconnect();}catch(e){}},15000);
 }catch(e){}
 setTimeout(vlook,1200);setTimeout(vlook,4000);setTimeout(vlook,8000);
+var mseen={};
+var mrep=function(u,k){try{if(!u||mseen[u])return;mseen[u]=1;B.media(u,k,location.href);}catch(e){}};
+var mtag=function(t){try{if(!t||!t.tagName)return;var n=t.tagName;if(n!=='VIDEO'&&n!=='AUDIO')return;mrep(t.currentSrc||t.src,n==='AUDIO'?'audio':'video');}catch(e){}};
+var mscan=function(){try{
+ var vs=document.querySelectorAll('video');
+ for(var i=0;i<vs.length;i++){mtag(vs[i]);var ss=vs[i].querySelectorAll('source');for(var j=0;j<ss.length;j++)mrep(ss[j].src,'video');}
+ var au=document.querySelectorAll('audio');
+ for(var x=0;x<au.length;x++){mtag(au[x]);var s2=au[x].querySelectorAll('source');for(var y=0;y<s2.length;y++)mrep(s2[y].src,'audio');}
+}catch(e){}};
+var msoon=(function(){var mt=0;return function(){if(mt)return;mt=setTimeout(function(){mt=0;mscan();},600);};})();
+try{
+ document.addEventListener('loadedmetadata',function(e){mtag(e.target);},true);
+ document.addEventListener('play',function(e){mtag(e.target);},true);
+ document.addEventListener('playing',function(e){mtag(e.target);},true);
+ var mo2=new MutationObserver(function(){msoon();});
+ var mstart=function(){try{mo2.observe(document.documentElement,{childList:true,subtree:true});}catch(e){}};
+ if(document.documentElement)mstart();else document.addEventListener('DOMContentLoaded',mstart);
+ setTimeout(function(){try{mo2.disconnect();}catch(e){}},20000);
+}catch(e){}
+setTimeout(mscan,800);setTimeout(mscan,2500);setTimeout(mscan,6000);setTimeout(mscan,14000);
 if(B.popups(host)==='1'){
  var oo=window.open,last=0;
  window.open=function(){

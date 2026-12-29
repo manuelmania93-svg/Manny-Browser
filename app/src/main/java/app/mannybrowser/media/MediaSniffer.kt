@@ -35,17 +35,28 @@ object MediaSniffer {
         return if (last.contains('.')) last.substringAfterLast('.').lowercase() else ""
     }
 
-    /** Network-level classification: video, audio and stream playlists only (images come from the page scan). */
-    fun classifyRequest(url: String, mime: String? = null): MediaKind? {
+    /**
+     * Network-level classification: video, audio and stream playlists only (images come from the page scan).
+     *
+     * File hosts like Doodstream hand out a token URL with no file extension at all
+     * ("{base}{random10}?token=...&expiry=..."), so the URL alone says nothing. The request's
+     * Sec-Fetch-Dest / Accept headers do: a media element load says dest "video" or "audio".
+     */
+    fun classifyRequest(url: String, mime: String? = null, dest: String? = null, accept: String? = null): MediaKind? {
         if (!(url.startsWith("http://") || url.startsWith("https://"))) return null
         val ext = extensionOf(url)
         if (ext in segmentExt) return null
         val m = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        val d = dest?.trim()?.lowercase().orEmpty()
+        val a = accept?.trim()?.lowercase().orEmpty()
         return when {
             m == "application/vnd.apple.mpegurl" || m == "application/x-mpegurl" || m == "application/dash+xml" -> MediaKind.STREAM
             ext in streamExt -> MediaKind.STREAM
             m.startsWith("video/") || ext in videoExt -> MediaKind.VIDEO
             m.startsWith("audio/") || ext in audioExt -> MediaKind.AUDIO
+            // Extensionless token URLs: only the element type tells us what this is.
+            d == "video" || a.startsWith("video/") -> MediaKind.VIDEO
+            d == "audio" || a.startsWith("audio/") -> MediaKind.AUDIO
             else -> null
         }
     }
@@ -85,9 +96,29 @@ object MediaSniffer {
         return if (part != null) "$t (part ${part.groupValues[1]})$ext" else "$t$ext"
     }
 
-    fun fromRequest(url: String, mime: String?, referer: String?): FoundMedia? {
-        val kind = classifyRequest(url, mime) ?: return null
+    fun fromRequest(url: String, mime: String?, referer: String?, dest: String? = null, accept: String? = null): FoundMedia? {
+        val kind = classifyRequest(url, mime, dest, accept) ?: return null
         return build(url, kind, referer)
+    }
+
+    /**
+     * A media element reported by the page script of any frame (top document or a player iframe).
+     * The element type is the source of truth here, not the URL: players inside a cross-origin
+     * iframe are invisible to the top-document scan, and their stream URLs often carry no extension.
+     * [frameUrl] is the frame's own address and becomes the download's Referer, which hosts like
+     * Doodstream check before serving the file.
+     */
+    fun fromFrame(url: String, kind: String?, frameUrl: String?): FoundMedia? {
+        if (url.isBlank()) return null
+        val k = if (kind == "audio") MediaKind.AUDIO else MediaKind.VIDEO
+        if (url.startsWith("blob:")) {
+            return FoundMedia(url, k, "Blob stream", frameUrl, false,
+                "Built by the page from pieces (blob). It has no direct file.")
+        }
+        if (!(url.startsWith("http://") || url.startsWith("https://"))) return null
+        // A playlist URL found this way still belongs on the stream route, not the plain file route.
+        if (classifyRequest(url) == MediaKind.STREAM) return build(url, MediaKind.STREAM, frameUrl)
+        return FoundMedia(url, k, fileName(url, k), frameUrl)
     }
 
     private fun build(url: String, kind: MediaKind, referer: String?): FoundMedia {
