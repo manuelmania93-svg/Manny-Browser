@@ -284,6 +284,18 @@ class BrowserSmokeTest {
             assertTrue("Media download did not complete", downloaded)
         } finally { shot("61-media-final") }
     }
+    @Test fun mediaInsidePlayerFrameIsListed() {
+        launch()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://localhost:8765/media-frame-test"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("Media frame fixture not loaded", visible("Media frame fixture"))
+            val found = device.wait(Until.hasObject(By.desc("Download media")), 25000)
+            assertTrue("Download media button never appeared: the video inside the cross-origin player frame was not reported", found)
+            clickDesc("Download media")
+            assertTrue("video from the player frame not listed", visible("abcdefghijkl.mp4"))
+            shot("62-media-frame-sheet")
+        } finally { shot("63-media-frame-final") }
+    }
     @Test fun addressViewDoubleTapStarAndBack() {
         launch()
         try {

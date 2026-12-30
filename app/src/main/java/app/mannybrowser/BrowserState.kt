@@ -528,6 +528,30 @@ class BrowserState(
     }
 
     private fun setupEarlyBlocking(wv: WebView, tab: Tab) {
+        // Frame-safe media channel. The JS interface below is documented to reach every frame too,
+        // but the message listener is the supported way to hear from a cross-origin player frame and
+        // it hands us the sender's origin, which the download needs as Referer.
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                androidx.webkit.WebViewCompat.addWebMessageListener(
+                    wv, app.mannybrowser.media.MediaSniffer.BRIDGE_NAME, setOf("*"),
+                    object : androidx.webkit.WebViewCompat.WebMessageListener {
+                        override fun onPostMessage(
+                            view: WebView,
+                            message: androidx.webkit.WebMessageCompat,
+                            sourceOrigin: android.net.Uri,
+                            isMainFrame: Boolean,
+                            replyProxy: androidx.webkit.JavaScriptReplyProxy,
+                        ) {
+                            val found = app.mannybrowser.media.MediaSniffer.fromFrameMessage(
+                                message.data, sourceOrigin.toString()) ?: return
+                            mediaHandler.post { if (tabs.any { it.id == tab.id }) addFound(tab, found) }
+                        }
+                    })
+            }
+        } catch (_: Throwable) {
+            // Older WebView: the JS-interface fallback below still reports from the main frame.
+        }
         try {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
             wv.addJavascriptInterface(EarlyBridge(tab), app.mannybrowser.adblock.EarlyScript.BRIDGE)

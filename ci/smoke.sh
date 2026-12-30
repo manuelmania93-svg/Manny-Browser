@@ -90,7 +90,7 @@ elif [[ "$DIAG_SUITE" == adblock ]]; then
 elif [[ "$DIAG_SUITE" == address || "$DIAG_SUITE" == browser-core || "$DIAG_SUITE" == browser-ui ]]; then
     case "$DIAG_SUITE" in
         address) methods=(addressViewDoubleTapStarAndBack addressActionsSelectCopyOpenAndSearchInNewTab) ;;
-        browser-core) methods=(navigationAndDownload fullscreenBackStandalone mediaDownloaderListsAndDownloads pageBookmarksHistoryFindThemeFullscreenAndTabs) ;;
+        browser-core) methods=(navigationAndDownload fullscreenBackStandalone mediaDownloaderListsAndDownloads mediaInsidePlayerFrameIsListed pageBookmarksHistoryFindThemeFullscreenAndTabs) ;;
         browser-ui) methods=(shortcutsFormsAndPersistence siteInfoAndSettingsStandalone shareAndTabPreviewStandalone favoriteTileAppearsOnStartPageWithIcon) ;;
     esac
     expected=${#methods[@]}

@@ -68,6 +68,21 @@ class MediaSnifferTest {
         assertNull(MediaSniffer.fromFrame("about:blank", "video", null))
     }
 
+    @Test fun frameMessageBecomesAListableVideo() {
+        val m = MediaSniffer.fromFrameMessage(
+            "{\"u\":\"https://dood.wf/download/abc/xyz1234567?token=t\",\"k\":\"video\",\"f\":\"https://dood.wf/e/abc\"}",
+            "https://dood.wf")!!
+        assertEquals(MediaKind.VIDEO, m.kind)
+        assertTrue(m.downloadable)
+        assertEquals("https://dood.wf/e/abc", m.referer)
+        // Without the frame url in the payload, the message origin is the referer.
+        val o = MediaSniffer.fromFrameMessage("{\"u\":\"https://a.com/x/abcdefghij\",\"k\":\"video\"}", "https://a.com")!!
+        assertEquals("https://a.com", o.referer)
+        assertEquals("abcdefghij.mp4", o.name)
+        assertNull(MediaSniffer.fromFrameMessage("not json", "https://a.com"))
+        assertNull(MediaSniffer.fromFrameMessage("{\"k\":\"video\"}", "https://a.com"))
+    }
+
     @Test fun parsesPageScan() {
         val json = "[{\"u\":\"https://a.com/v.mp4\",\"k\":\"video\"}," +
             "{\"u\":\"https://a.com/big.jpg\",\"k\":\"image\",\"w\":800,\"h\":600}," +

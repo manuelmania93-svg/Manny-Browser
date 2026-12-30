@@ -29,6 +29,9 @@ object MediaSniffer {
     private val segmentExt = setOf("ts", "m4s", "cmfv", "cmfa")
     const val MAX_PER_TAB = 60
 
+    /** Name of the JS object the app registers as a web message listener; works in every frame. */
+    const val BRIDGE_NAME = "MannyMedia"
+
     fun extensionOf(url: String): String {
         val path = url.substringBefore('#').substringBefore('?')
         val last = path.substringAfterLast('/')
@@ -119,6 +122,19 @@ object MediaSniffer {
         // A playlist URL found this way still belongs on the stream route, not the plain file route.
         if (classifyRequest(url) == MediaKind.STREAM) return build(url, MediaKind.STREAM, frameUrl)
         return FoundMedia(url, k, fileName(url, k), frameUrl)
+    }
+
+    /**
+     * Message from a frame's injected script: {"u": url, "k": "video|audio", "f": frame url}.
+     * The frame url is the Referer the download needs; the message source origin is the fallback.
+     */
+    fun fromFrameMessage(json: String?, origin: String?): FoundMedia? {
+        if (json.isNullOrBlank()) return null
+        val o = try { org.json.JSONObject(json) } catch (_: Exception) { return null }
+        val u = o.optString("u")
+        if (u.isBlank()) return null
+        val frameUrl = o.optString("f").ifBlank { origin.orEmpty() }
+        return fromFrame(u, o.optString("k"), frameUrl.ifBlank { null })
     }
 
     private fun build(url: String, kind: MediaKind, referer: String?): FoundMedia {

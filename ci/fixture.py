@@ -74,6 +74,18 @@ class Handler(BaseHTTPRequestHandler):
             payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny media fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Media fixture</h1><video src="/clip.mp4" width="300" height="160" controls preload="auto"></video><br><img src="/big.png" width="300" height="300"><img src="/tiny.png" width="20" height="20"></body></html>'''
             self.send_response(200)
             self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path.startswith('/media-frame-test'):
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Manny media frame fixture</title></head><body style="font:24px sans-serif;background:#fff;color:#111"><h1>Media frame fixture</h1><p>The player below is a cross-origin frame, like an embedded host.</p><iframe src="http://127.0.0.1:8765/media-frame-player" width="320" height="200" style="border:0" allow="autoplay"></iframe></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path.startswith('/media-frame-player'):
+            payload=b'''<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Player frame fixture</title></head><body style="margin:0;background:#000"><video src="http://127.0.0.1:8765/stream/abcdefghijkl?token=fixture" width="320" height="200" controls autoplay muted playsinline preload="auto"></video></body></html>'''
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+        elif self.path.startswith('/stream/'):
+            payload=b'\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom' + b'manny-frame-media-fixture' * 40
+            self.send_response(200)
+            self.send_header('Content-Type','video/mp4')
         elif self.path == '/clip.mp4':
             payload=b'\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom' + b'manny-media-fixture' * 40
             self.send_response(200)
